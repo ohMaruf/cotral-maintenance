@@ -48,11 +48,13 @@ def score_stop(run: RunStore, scorer: Scorer, stop_id: str) -> None:
     taken = {r["media"]: dict(r) for r in run.query(f"SELECT {PHOTO_COLUMNS} FROM photos WHERE stop_id = ? ORDER BY idx",
                                                     (stop_id,))}
     stop_photos = [taken[sha] for sha in exploration["stop_photos"][:2]]
-    wide = [p for p in taken.values() if p["toward"] != "stop_photo"]
+    wide = [p for p in taken.values() if p["toward"] not in ("stop_photo", "across_road")]
+    across = [p for p in taken.values() if p["toward"] == "across_road"]
     t0 = time.monotonic()
     answers = {}
     for qs, photos in ((Q.questions(lamp=False), stop_photos),
-                       (Q.questions(others=False), Q.lamp_photos(stop_photos, wide, lat, lon))):
+                       (Q.questions(others=False),
+                        Q.lamp_photos(stop_photos, wide, lat, lon, across, scorer.max_photos))):
         texts = Q.describe_photos(photos, lat, lon)
         data = [run.media(ph["media"]).read_bytes() for ph in photos]
         for name, a in scorer.answer(qs, Q.state(stop["name"], exploration["evidence"], texts), data).items():

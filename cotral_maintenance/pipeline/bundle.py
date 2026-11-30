@@ -20,6 +20,7 @@ def _stop_photos(run: RunStore) -> set[str]:
     shas = set()
     for r in run.query("SELECT stop_photos FROM explorations UNION ALL SELECT photos FROM scores"):
         shas.update(json.loads(r[0] or "[]"))
+    shas.update(r["media"] for r in run.query("SELECT media FROM photos WHERE toward = 'across_road'"))
     return shas
 
 

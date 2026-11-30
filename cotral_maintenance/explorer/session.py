@@ -16,8 +16,8 @@ from .geometry import Camera, angle_diff, compass, ray_point, ray_to_sidewalk, t
 from ..caches import MetadataCache
 from .world import CELL_M, Panorama, Placed, World, find_panoramas, shared_stretches
 
-MAX_IMAGES = 22
-STOP_PHOTOS = 2
+MAX_IMAGES = 23
+STOP_PHOTOS = 3
 BEND_DEG = 30.0
 BEND_SPAN_M = 10.0
 CORNER_M = 12.0
@@ -66,6 +66,9 @@ LOOK_FROM_MAX_M = 40.0
 OSM_SNAP_M = 15.0
 STOP_CONTEXT_FOV = (50.0, 60.0)
 STOP_PHOTO_BACK_M = 12.0
+ACROSS_FOV = 90.0
+ACROSS_PITCH = 10.0
+ACROSS_PANO_M = 25.0
 SIGN_M = 0.6
 SIGN_HEIGHT_M = 2.2
 READABLE_PX = 12.0
@@ -213,7 +216,7 @@ class Session:
 
     @property
     def explore_used(self) -> int:
-        return sum(1 for p in self.photos if p.source == "static" and p.toward != "stop_photo")
+        return sum(1 for p in self.photos if p.source == "static" and p.toward not in ("stop_photo", "across_road"))
 
     @property
     def billed(self) -> int:
@@ -472,7 +475,8 @@ class Session:
                         "position_basis": c.basis, "evidence": c.evidence, "plate_text": c.plate_text,
                         "scan_date": self._photo(c.views[0][0]).date,
                         "close_up": self._photo(c.confirm_photo).file if c.confirm_photo else None,
-                        "stop_photos": [p.file for p in stop_photos],
+                        "stop_photos": [p.file for p in stop_photos if p.toward == "stop_photo"],
+                        "across_photo": next((p.file for p in stop_photos if p.toward == "across_road"), None),
                         "near_other_stop": near[0].label if near else None,
                         "plate_matches": plate_matches(c.plate_text, self.world.stop.stop_id)}
         return stop_photos
@@ -1042,7 +1046,18 @@ class Session:
             heading = compass(target[0] - self._xy(pano)[0], target[1] - self._xy(pano)[1])
             along = self.world.path.along_near(self._xy(pano), c.along, 40.0)
             photos.append(self._shoot(pano, heading, STOP_CONTEXT_FOV[1], 0.0, "stop_photo", along=along))
-        return photos
+        across = self._photograph_across(c, source.date)
+        return photos + ([across] if across else [])
+
+    def _photograph_across(self, c: Candidate, date: str) -> Photo | None:
+        target = self.world.frame.to_xy(c.lat, c.lon)
+        near = [p for p in self.world.panoramas if p.date == date and math.dist(self._xy(p), target) <= ACROSS_PANO_M]
+        if not near:
+            return None
+        pano = min(near, key=lambda p: math.dist(self._xy(p), target))
+        heading = (self._travel_bearing(c.along) - 90.0) % 360
+        along = self.world.path.along_near(self._xy(pano), c.along, 40.0)
+        return self._shoot(pano, heading, ACROSS_FOV, ACROSS_PITCH, "across_road", along=along)
 
     def _find_bends(self) -> list[tuple[float, float]]:
         lo, hi = self.world.limits
@@ -1480,7 +1495,7 @@ class Session:
                                 "zooms": sum(1 for p in self.photos if p.toward == "zoom"),
                                 "look_froms": sum(1 for p in self.photos if p.toward == "look_from"),
                                 "tiles": len(self.tiles_paid),
-                                "stop_photos": sum(1 for p in self.photos if p.toward == "stop_photo"),
+                                "stop_photos": sum(1 for p in self.photos if p.toward in ("stop_photo", "across_road")),
                                 "confirms": self.confirms, "billed": self.billed}},
             "path": [list(w.latlon(p)) for p in w.path.points], "start_s": w.path.start_s,
             "starts": [asdict(s) for s in w.starts], "hints": [asdict(h) for h in w.hints],

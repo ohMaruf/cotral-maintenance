@@ -22,6 +22,8 @@ class ScorerError(Exception):
 
 
 class Scorer(Protocol):
+    max_photos: int
+
     def describe(self) -> dict: ...
 
     def answer(self, questions: list[Question], state: object, photos: list[bytes]) -> dict: ...
@@ -55,6 +57,8 @@ def load_readout(path: Path) -> np.ndarray:
 
 
 class LlamaCppReadout:
+    max_photos = MAX_IMAGES
+
     def __init__(self, base_url: str, readout: Path, engine: Engine, describe: dict, parallel: int = 4,
                  timeout_s: float = 300.0) -> None:
         self.base_url = base_url.rstrip("/")
@@ -114,6 +118,8 @@ class LlamaCppReadout:
 
 
 class SystemOne:
+    max_photos = MAX_IMAGES
+
     def __init__(self, base_url: str, describe: dict, timeout_s: float = 600.0) -> None:
         self.base_url = base_url.rstrip("/")
         self._describe = describe
@@ -137,6 +143,7 @@ class SystemOne:
 
 class LlamaCppSystemOne:
     MAX_IMAGES = 8
+    max_photos = MAX_IMAGES
 
     def __init__(self, base_url: str, describe: dict, timeout_s: float = 600.0) -> None:
         self.base_url = base_url.rstrip("/")

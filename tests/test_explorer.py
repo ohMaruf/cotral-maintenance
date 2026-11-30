@@ -232,7 +232,7 @@ def test_without_osm_a_candidate_is_placed_on_the_right_hand_sidewalk(session):
 
 
 def test_the_budget_leaves_room_for_the_stop_photos():
-    assert EXPLORE_IMAGES + STOP_PHOTOS == MAX_IMAGES == 22
+    assert EXPLORE_IMAGES + STOP_PHOTOS == MAX_IMAGES == 23 and EXPLORE_IMAGES == 20
 
 
 def test_a_sweep_can_face_behind(session):
@@ -472,8 +472,12 @@ def test_submit_found_ends_the_search_and_photographs_the_stop(session):
     result = session.submit_found(1)
     stop_photos = [p for p in session.photos if p.toward == "stop_photo"]
     assert result.done and session.outcome["status"] == "found"
-    assert len(stop_photos) == STOP_PHOTOS and len({p.pano_id for p in stop_photos}) == 2
+    (across,) = [p for p in session.photos if p.toward == "across_road"]
+    assert len(stop_photos) + 1 == STOP_PHOTOS and len({p.pano_id for p in stop_photos}) == 2
     assert session.outcome["stop_photos"] == [p.file for p in stop_photos]
+    assert session.outcome["across_photo"] == across.file
+    travel = session._travel_bearing(session.candidates[0].along)
+    assert abs(angle_diff(across.heading, travel - 90)) < 1 and across.fov == 90
     assert session.outcome["close_up"] == session.photos[3].file
     assert len(session.photos) <= MAX_IMAGES
     with pytest.raises(ToolError, match="over"):

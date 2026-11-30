@@ -40,11 +40,12 @@ AREAS = {
 LAMP = "has_lamp"
 VISIBLE = "stop_visible"
 CONDITIONS = (*ELEMENTS, *AREAS)
-LAMP_INSTRUCTIONS = "Is there a street lamp at the bus stop, within about 20 m of it, or a light in its shelter?"
+LAMP_INSTRUCTIONS = ("Is there a street lamp within about 20 m of the bus stop, on either side of the road, or a "
+                     "light in its shelter?")
 LAMP_CRITERIA = {
-    "true": "a street lamp is near the stop: a slender metal or concrete pole with a lamp head or a curved arm. The "
+    "true": "a street lamp is near the stop, on its side of the road or across it: a slender metal or concrete pole with a lamp head or a curved arm. The "
             "pole alone is enough, even when its top and the lamp are cut off by the photo",
-    "false": "no street lamp near the stop. Wooden or concrete poles that only carry overhead electric or telephone "
+    "false": "no street lamp near the stop on either side of the road. Wooden or concrete poles that only carry overhead electric or telephone "
              "wires are not street lamps",
 }
 
@@ -98,6 +99,9 @@ def frame_x(photo: dict, stop_lat: float, stop_lon: float) -> float | None:
 
 
 def describe_photo(i: int, photo: dict, stop_lat: float, stop_lon: float, same_camera_as: int | None = None) -> str:
+    if photo.get("toward") == "across_road":
+        return (f"Photo {i}: wide view, {photo['fov']:.0f} degree field of view, from the road beside the stop, facing "
+                f"across the road: the stop is behind the camera, this shows the other side of the road")
     d = distance_m(photo["lat"], photo["lon"], stop_lat, stop_lon)
     x = frame_x(photo, stop_lat, stop_lon)
     view = "wide view" if photo["fov"] >= WIDE_FOV else "close view"
@@ -119,7 +123,13 @@ def describe_photos(photos: list[dict], stop_lat: float, stop_lon: float) -> lis
     return out
 
 
-def lamp_photos(stop_photos: list[dict], wide: list[dict], stop_lat: float, stop_lon: float) -> list[dict]:
+def lamp_photos(stop_photos: list[dict], wide: list[dict], stop_lat: float, stop_lon: float,
+                across: list[dict] = (), limit: int = 2) -> list[dict]:
+    chosen = _lamp_photos(stop_photos, wide, stop_lat, stop_lon)
+    return (chosen + list(across)[:1])[:limit]
+
+
+def _lamp_photos(stop_photos: list[dict], wide: list[dict], stop_lat: float, stop_lon: float) -> list[dict]:
     def usable(p: dict) -> bool:
         x = frame_x(p, stop_lat, stop_lon)
         lo, hi = WIDE_DISTANCE_M

@@ -114,6 +114,17 @@ def test_the_lamp_reads_a_wide_photo_facing_like_the_stop_photo():
     assert [p["media"] for p in Q.lamp_photos([first], [too_close], *stop)] == ["s1"]
 
 
+def test_the_lamp_also_looks_across_the_road_when_the_scorer_has_room():
+    stop = (42.0002, 12.0)
+    first = {"media": "s1", "heading": 0.0, "fov": 60.0, "lat": 42.0, "lon": 12.0}
+    ahead = {"media": "w2", "heading": 5.0, "fov": 110.0, "lat": 42.0, "lon": 12.0}
+    across = {"media": "a", "toward": "across_road", "heading": 270.0, "fov": 90.0, "lat": 42.0002, "lon": 12.0}
+    assert [p["media"] for p in Q.lamp_photos([first], [ahead], *stop, [across], 8)] == ["s1", "w2", "a"]
+    assert [p["media"] for p in Q.lamp_photos([first], [ahead], *stop, [across], 2)] == ["s1", "w2"]
+    assert [p["media"] for p in Q.lamp_photos([first], [], *stop, [across], 2)] == ["s1", "a"]
+    assert "facing across the road" in Q.describe_photos([first, across], *stop)[1]
+
+
 def write_readout(path, matrix):
     data = matrix.astype(np.float32).tobytes()
     header = json.dumps({"weight": {"dtype": "F32", "shape": list(matrix.shape), "data_offsets": [0, len(data)]}})

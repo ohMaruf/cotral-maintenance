@@ -841,12 +841,36 @@ def test_a_confirmed_candidate_left_of_the_path_is_not_submitted(session):
     assert session.outcome is None
 
 
+def far_candidate(session, turn: float) -> Candidate:
+    session.begin()
+    photo = session.photos[0]
+    bearing = session._travel_bearing(photo.along) + turn
+    c = Candidate(1, "sign", [(1, bearing, 0.0)], 0.0, 0.0, 10.0, -0.01, status="confirmed", basis="ground_range")
+    session.candidates.append(c)
+    return c
+
+
 def test_a_confirmed_candidate_of_unknown_side_is_not_submitted(session):
-    session.candidates.append(Candidate(1, "sign", [], 0.0, 0.0, 10.0, -0.01, status="confirmed", basis="ground_range"))
-    with pytest.raises(ToolError, match="which side of the road"):
+    far_candidate(session, 3.0)
+    with pytest.raises(ToolError, match="which side of the road.*sweep at about"):
         session.submit_found(1)
+    assert session.exhausted() is None or "budget" in session.exhausted()
     session.finish("turn cap")
     assert session.outcome == {"status": "not_found", "reason": "turn cap"}
+
+
+def test_a_far_sign_left_of_the_road_is_the_other_side(session):
+    c = far_candidate(session, -3.0)
+    with pytest.raises(ToolError, match="passes left of the road"):
+        session.submit_found(1)
+    assert "left of the road" in session._state() and "side unknown" not in session._describe(c)
+
+
+def test_an_unsubmittable_candidate_does_not_hold_the_search_open(session):
+    far_candidate(session, -3.0)
+    session.confirmer = object()
+    session.confirms = 10 ** 6
+    assert session.exhausted() is not None
 
 
 def test_a_plate_with_this_stops_id_settles_an_unknown_side(session):
@@ -982,12 +1006,13 @@ def test_a_scan_hit_becomes_a_zoom_judged_by_the_confirmer(tmp_path):
     assert s._file(zoom) in result.images
 
 
-def test_every_sign_in_a_scan_piece_gets_a_zoom_ours_first(tmp_path):
+def test_signs_left_of_the_road_are_not_zoomed(tmp_path):
     s = scanning_session(tmp_path, FakeScanner({1: [(100.0, 500.0), (900.0, 500.0)]}))
     s.begin()
     across, ours = s.scans[0]["pieces"][0]["hits"]
-    first, second = (s._photo(i) for i in s.scans[0]["zooms"])
-    assert abs(angle_diff(first.heading, ours[0])) <= 1.5 and abs(angle_diff(second.heading, across[0])) <= 1.5
+    assert s._ray_side(s.photos[0], across[0]) == -1
+    (only,) = (s._photo(i) for i in s.scans[0]["zooms"])
+    assert abs(angle_diff(only.heading, ours[0])) <= 1.5
 
 
 def test_scan_tiles_are_capped(tmp_path, monkeypatch):
@@ -1052,6 +1077,11 @@ def test_a_scan_reply_carries_the_sign_and_what_stands_in_front():
     assert parse_scan('{"sign": false}') == ScanReply([], [])
     assert parse_scan('{"sign": false, "cover": [[1, "a"], 5]}') == ScanReply([], [])
     assert parse_scan('{"sign": true}') is None and parse_scan("no") is None
+    assert parse_scan('{"sign": true, "x": 1, "y": 2, "signs": null}') == ScanReply([(1.0, 2.0)], [])
+    assert parse_scan('{"sign": false, "signs": null}') == ScanReply()
+    assert parse_scan('{"signs": [{"x": 3}, [400, 300], {"x": 5, "y": 6}], "cover": [[1, 2]]}') == ScanReply(
+        [(400.0, 300.0), (5.0, 6.0)], [(1.0, 2.0)])
+    assert parse_scan('{"signs": [{"x": 3}]}') is None
     assert parse_scan('{"signs": [{"x": 57, "y": 339}, {"x": 345, "y": 330}], "cover": [[68, 355]]}') == \
         ScanReply([(57.0, 339.0), (345.0, 330.0)], [(68.0, 355.0)])
     assert parse_scan('{"signs": [], "cover": []}') == ScanReply()

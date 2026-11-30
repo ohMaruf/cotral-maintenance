@@ -14,7 +14,7 @@ from . import HARNESS_VERSION
 from .confirmer import LOOKALIKE_FEATURES, Confirmer, ConfirmerError, verdict
 from .geometry import Camera, angle_diff, compass, ray_point, ray_to_sidewalk, triangulate, unit
 from ..caches import MetadataCache
-from .world import CELL_M, Panorama, World, find_panoramas, shared_stretches
+from .world import CELL_M, Panorama, Placed, World, find_panoramas, shared_stretches
 
 MAX_IMAGES = 22
 STOP_PHOTOS = 2
@@ -33,6 +33,9 @@ RING_STEP_M = 25.0
 RING_GROWTH = 0.3
 RING_BALANCE_M = 50.0
 LEFT_SIDE_M = 2.0
+SIDE_FAR_M = 80.0
+SIDE_MARGIN_DEG = 1.0
+CLOSER_M = 40.0
 LOOKED = ("seen_close", "blocked", "hidden")
 MAX_OPENINGS = 5
 RING_EVERY = 2
@@ -327,8 +330,7 @@ class Session:
                 text += (" WARNING: this is LEFT of the path; the stop is always on the right-hand sidewalk"
                          " of travel. Check you clicked the right object.")
             elif basis == "ground_range":
-                text += (" Its sight line never reaches the right-hand sidewalk: which side of the road it is on is "
-                         "unknown until another panorama sees it.")
+                text += " " + self._ground_range_note(c)
             text += (f" Next: confirm({c.index})." if p.toward in CLOSE_VIEWS else
                      f" To confirm it, zoom on it first and mark it on the zoom (same panorama: a new candidate).")
         return self._log("mark_candidate", args, ToolResult(text + "\n\n" + self._state()))
@@ -410,28 +412,61 @@ class Session:
         text = f"Submitted. The search is over: found. The harness took {len(stop_photos)} photos of the stop."
         return self._log("submit_found", args, ToolResult(text, [self._file(p) for p in stop_photos], done=True))
 
-    def _submit(self, c: Candidate) -> list[Photo]:
+    def _refusal(self, c: Candidate) -> str | None:
         candidate = c.index
         if c.status != "confirmed":
-            raise ToolError(f"candidate {candidate} is {c.status}, not confirmed; confirm it first")
+            return f"candidate {candidate} is {c.status}, not confirmed; confirm it first"
         if c.offset < -LEFT_SIDE_M:
-            raise ToolError(f"candidate {candidate} is {-c.offset:.0f} m left of the path centre line: the stop is on "
-                            f"the right-hand sidewalk, so it is something else (another stop or a sign for the other "
-                            f"direction)")
+            return (f"candidate {candidate} is {-c.offset:.0f} m left of the path centre line: the stop is on the "
+                    f"right-hand sidewalk, so it is something else (another stop or a sign for the other direction)")
         if c.basis == "ground_range" and not plate_matches(c.plate_text, self.world.stop.stop_id):
-            raise ToolError(f"candidate {candidate}'s sight line never reaches the right-hand sidewalk, so the harness "
-                            f"cannot tell which side of the road it is on: it may be the sign for the other direction. "
-                            f"look_from({candidate}) places it from another panorama")
+            if self._sight_side(c) == -1:
+                return (f"candidate {candidate}'s sight line passes left of the road: it is on the other side, so it "
+                        f"is something else (another stop or a sign for the other direction)")
+            return (f"candidate {candidate}'s sight line never reaches the right-hand sidewalk, so the harness cannot "
+                    f"tell which side of the road it is on. {self._closer_hint(c)}")
         target = self.world.frame.to_xy(c.lat, c.lon)
         for o in self.world.found:
             if math.dist(target, self.world.frame.to_xy(o.lat, o.lon)) <= FOUND_OTHER_M:
-                raise ToolError(f"candidate {candidate} is {math.dist(target, self.world.frame.to_xy(o.lat, o.lon)):.0f}"
-                                f" m from the confirmed sign of {o.label}: it is that stop's sign, not this one's")
-        near = [o for o in self.world.others if math.dist(target, self.world.frame.to_xy(o.lat, o.lon)) <= NEARBY_STOP_M]
-        for o in near:
+                return (f"candidate {candidate} is {math.dist(target, self.world.frame.to_xy(o.lat, o.lon)):.0f} m "
+                        f"from the confirmed sign of {o.label}: it is that stop's sign, not this one's")
+        for o in self._near_others(c):
             if o.ref and plate_matches(c.plate_text, o.ref) and not plate_matches(c.plate_text, self.world.stop.stop_id):
-                raise ToolError(f"candidate {candidate}'s plate reads {c.plate_text!r}: the sign of {o.label}, not of "
-                                f"this stop")
+                return f"candidate {candidate}'s plate reads {c.plate_text!r}: the sign of {o.label}, not of this stop"
+        return None
+
+    def _near_others(self, c: Candidate) -> list[Placed]:
+        target = self.world.frame.to_xy(c.lat, c.lon)
+        return [o for o in self.world.others if math.dist(target, self.world.frame.to_xy(o.lat, o.lon)) <= NEARBY_STOP_M]
+
+    def _ray_side(self, photo: Photo, bearing: float) -> int | None:
+        rel = angle_diff(bearing, self._travel_bearing(photo.along))
+        ahead = 1 if abs(rel) < 90 else -1
+        if self._bend_between(photo.along, photo.along + ahead * SIDE_FAR_M, margin=0.0) is not None:
+            return None
+        lateral = math.degrees(math.asin(max(-1.0, min(1.0, math.sin(math.radians(rel))))))
+        if abs(lateral) < SIDE_MARGIN_DEG:
+            return None
+        return 1 if lateral > 0 else -1
+
+    def _sight_side(self, c: Candidate) -> int | None:
+        photo, bearing, _ = c.views[0]
+        return self._ray_side(self._photo(photo), bearing)
+
+    def _closer_hint(self, c: Candidate) -> str:
+        photo, bearing, _ = c.views[0]
+        p = self._photo(photo)
+        ahead = 1 if abs(angle_diff(bearing, self._travel_bearing(p.along))) < 90 else -1
+        lo, hi = self.world.limits
+        at = max(lo, min(hi, p.along + ahead * CLOSER_M))
+        return (f"It is far: sweep at about {_m(at)}, closer to it, and mark it there; a view from closer places it on "
+                f"the sidewalk")
+
+    def _submit(self, c: Candidate) -> list[Photo]:
+        refusal = self._refusal(c)
+        if refusal:
+            raise ToolError(refusal)
+        near = self._near_others(c)
         stop_photos = self._photograph_stop(c)
         self.outcome = {"status": "found", "candidate": c.index, "lat": c.lat, "lon": c.lon,
                         "position_basis": c.basis, "evidence": c.evidence, "plate_text": c.plate_text,
@@ -443,7 +478,7 @@ class Session:
         return stop_photos
 
     def exhausted(self) -> str | None:
-        if self.outcome is not None or any(c.status == "confirmed" for c in self.candidates):
+        if self.outcome is not None or any(self._refusal(c) is None for c in self.candidates):
             return None
         if self.confirmer is not None and self.confirms >= MAX_CONFIRMS:
             return "budget spent: all confirmations used"
@@ -461,7 +496,7 @@ class Session:
                 return
             reason = "call cap"
             self.outcome = None
-        confirmed = [c for c in self.candidates if c.status == "confirmed" and c.offset >= -LEFT_SIDE_M]
+        confirmed = [c for c in self.candidates if self._refusal(c) is None]
         own = self.world.stop.stop_id
         for c in sorted(confirmed, key=lambda c: (plate_matches(c.plate_text, own), c.evidence == "cotral_sign",
                                                    c.index), reverse=True):
@@ -728,7 +763,9 @@ class Session:
             blocked += (f" The scan got no answer on {failed} of {len(pieces)} pieces: this photo counts as seen close "
                         f"only where a sign would look clear in the photo itself.")
         kept: list[list[float]] = []
-        hits.sort(key=lambda h: ray_to_sidewalk(self.world.path, camera.position, h[0]) is None)
+        reach = {id(h): ray_to_sidewalk(self.world.path, camera.position, h[0]) is not None for h in hits}
+        hits = [h for h in hits if reach[id(h)] or self._ray_side(photo, h[0]) != -1]
+        hits.sort(key=lambda h: not reach[id(h)])
         for h in hits:
             if len(kept) < SCAN_HITS and all(abs(angle_diff(h[0], k[0])) > SCAN_SAME_DEG for k in kept):
                 kept.append(h)
@@ -798,8 +835,7 @@ class Session:
             self.candidates.append(c)
             if c.basis == "ground_range":
                 return (f"JUDGED by the confirmer: {self._heard(checklist)}. Candidate {c.index} CONFIRMED "
-                        f"({c.evidence}), {self._describe(c)} Its sight line never reaches the right-hand sidewalk, so "
-                        f"its side of the road is unknown: look_from({c.index}) before submit_found({c.index}).")
+                        f"({c.evidence}), {self._describe(c)} {self._ground_range_note(c)}")
             return (f"JUDGED by the confirmer: {self._heard(checklist)}. Candidate {c.index} CONFIRMED ({c.evidence}), "
                     f"{self._describe(c)} submit_found({c.index}); look_from({c.index}) first triangulates its position.")
         a = checklist.answers
@@ -1364,7 +1400,7 @@ class Session:
                              for x, d, share in corners[:4]) + (f"; {len(corners) - 4} more" if len(corners) > 4 else ""))
         if self.candidates:
             lines.append("- candidates: " + "; ".join(
-                f"{c.index} {c.kind} at {_m(c.along)} {_side(c.offset)} [{c.status}]" for c in self.candidates))
+                f"{c.index} {c.kind} at {self._where(c)} [{c.status}]" for c in self.candidates))
         if self.explore_used >= EXPLORE_IMAGES and self.outcome is None:
             lines.append("- NO IMAGES LEFT: zoom, look_from, mark and confirm on the photos you have; the search ends "
                          "by itself when nothing is left.")
@@ -1383,7 +1419,21 @@ class Session:
                 start = None
         return out
 
+    def _ground_range_note(self, c: Candidate) -> str:
+        if self._sight_side(c) == -1:
+            return ("WARNING: its sight line passes LEFT of the road: it is on the other side, not this stop's sign "
+                    "(the stop is always on the right-hand sidewalk of travel).")
+        return f"Its sight line never reaches the right-hand sidewalk, so its side of the road is unknown. {self._closer_hint(c)}."
+
+    def _where(self, c: Candidate) -> str:
+        if c.basis != "ground_range":
+            return f"{_m(c.along)} {_side(c.offset)}"
+        return "far, left of the road" if self._sight_side(c) == -1 else "far, side unknown"
+
     def _describe(self, c: Candidate) -> str:
+        if c.basis == "ground_range":
+            return (f"{self._where(c)}: seen too far to place (ground range, {len(c.views)} "
+                    f"view{'s' if len(c.views) > 1 else ''}).")
         return (f"at {_m(c.along)}, {abs(c.offset):.0f} m {_side(c.offset)} of the path centre line "
                 f"({c.basis.replace('_', ' ')}, {len(c.views)} view{'s' if len(c.views) > 1 else ''}).")
 

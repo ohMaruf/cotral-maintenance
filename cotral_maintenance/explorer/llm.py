@@ -453,16 +453,21 @@ def parse_scan(text: str) -> ScanReply | None:
     else:
         return None
     cover = _cover(j.get("cover"))
-    if "signs" not in j:
-        j["signs"] = [j] if j["sign"] else []
+    listed = j.get("signs") if isinstance(j.get("signs"), list) else []
+    if j.get("sign") is True:
+        listed = [*listed, j]
     signs = []
-    for s in j["signs"]:
-        if not isinstance(s, dict):
-            return None
-        x, y = _number(s.get("x")), _number(s.get("y"))
-        if x is None or y is None:
-            return None
-        signs.append((_on_grid(x), _on_grid(y)))
+    for s in listed:
+        if isinstance(s, dict):
+            x, y = _number(s.get("x")), _number(s.get("y"))
+        elif isinstance(s, (list, tuple)) and len(s) >= 2:
+            x, y = _number(s[0]), _number(s[1])
+        else:
+            continue
+        if x is not None and y is not None and (_on_grid(x), _on_grid(y)) not in signs:
+            signs.append((_on_grid(x), _on_grid(y)))
+    if listed and not signs:
+        return None
     return ScanReply(signs, cover)
 
 

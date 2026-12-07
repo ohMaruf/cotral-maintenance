@@ -1270,6 +1270,27 @@ def test_a_found_partner_replaces_its_osm_and_timetable_openings(tmp_path):
     assert "(found)" in anchors[1][1]
 
 
+def test_evidence_from_other_searches_replaces_the_start_and_the_guesses_as_openings(tmp_path):
+    from cotral_maintenance.explorer.aerial import place_found
+    s = scanning_session(tmp_path, FakeScanner())
+    world = misplaced_osm_world()
+    world.hints = [Placed("OSM bus stop 'Test stop'", "bus_stop", *FRAME.to_latlon(360.0, 6.0), 60.0, -6.0, "f2")]
+    s.__init__(world, s.run_dir, s.image_cache, s.metadata, s.fetch_image, s.confirmer, s.tile_source,
+               scanner=s.scanner)
+    s.world.found = place_found(s.world, [("f2", "Test stop", *FRAME.to_latlon(420.0, 9.0))])
+    result = s.begin()
+    assert s.explore_used == 1 and "aimed at +120 m: across the road from f2" in result.text
+    assert "opening sweep from the start" not in result.text and "aimed at +100 m" not in result.text
+
+
+def test_without_evidence_the_openings_fall_back_to_the_start_and_the_guesses(tmp_path):
+    s = scanning_session(tmp_path, FakeScanner())
+    s.__init__(misplaced_osm_world(), s.run_dir, s.image_cache, s.metadata, s.fetch_image, s.confirmer,
+               s.tile_source, scanner=s.scanner)
+    result = s.begin()
+    assert "from the start, AHEAD-RIGHT" in result.text and "aimed at +100 m: GTFS" in result.text
+
+
 def test_a_confirmed_candidate_left_unsubmitted_is_submitted_when_the_search_ends(session):
     spot_and_confirm(session, fermata_or_bus_text="yes", cotral_logo="yes")
     assert session.candidates[0].status == "confirmed" and session.outcome is None

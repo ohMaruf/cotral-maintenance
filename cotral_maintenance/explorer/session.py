@@ -998,7 +998,7 @@ class Session:
         before = [p for p in close if (target[0] - self._xy(p)[0]) * tx + (target[1] - self._xy(p)[1]) * ty >= 3.0]
         return min(before or close, key=lambda p: math.dist(self._xy(p), target))
 
-    def _anchors(self) -> list[tuple[float, str, bool]]:
+    def _anchors(self, evidence_only: bool = False) -> list[tuple[float, str, bool]]:
         name = self.world.stop.name.strip().lower()
         partners = [o for o in self.world.others
                     if o.offset < 0 and o.label.split(" ", 1)[-1].strip().lower() == name]
@@ -1006,12 +1006,12 @@ class Session:
         partner_osm = [h for h in self.world.hints if h.offset < 0 and (
             (h.ref and h.ref in ids) or h.label.split("'", 1)[-1].rstrip("'").strip().lower() == name)]
         found = [o for o in self.world.found if o.kind == "found_partner"]
-        out = [(st.along, f"{st.label}, another estimate of this stop's position", False)
-               for st in self.world.starts[1:]]
+        out = [] if evidence_only else [(st.along, f"{st.label}, another estimate of this stop's position", False)
+                                        for st in self.world.starts[1:]]
         out += [(o.along, f"across the road from {o.label}", True) for o in found]
         sightings = self._sightings_here()
         out += [(s.along, self._sighting_label(s), True) for s in sightings if s.confirmed]
-        if not found:
+        if not found and not evidence_only:
             out += [(h.along, f"across the road from {h.label}{' ' + h.ref if h.ref else ''}, the same-name stop of "
                               f"the other direction in OpenStreetMap", True) for h in partner_osm]
             out += [(o.along, f"across the road from {o.label}, the same-name stop of the other direction "
@@ -1025,8 +1025,10 @@ class Session:
         return kept
 
     def _opening(self) -> tuple[list[tuple[Photo, str]], list[str], list[Photo]]:
+        shots, scanned, found = self._aimed([], self._anchors(evidence_only=True))
+        if shots:
+            return shots, scanned, found
         start = self.world.starts[0].along
-        shots: list[tuple[Photo, str]] = []
         for facing, at in (("ahead", start + SWEEP_STANDOFF_M), ("behind", start - SWEEP_STANDOFF_M)):
             options, _ = self._sweep_options(at, facing, None)
             if options:
@@ -1040,8 +1042,17 @@ class Session:
         for p, _ in shots:
             self._mark_seen_close(p)
         self._note_searched([p for p, _ in shots])
-        for at, label, widens in self._anchors():
-            if len(shots) >= MAX_OPENINGS or abs(at - start) < SWEEP_TARGET_M:
+        more, lines, seen = self._aimed(shots, [a for a in self._anchors() if abs(a[0] - start) >= SWEEP_TARGET_M])
+        return shots + more, scanned + lines, found + seen
+
+    def _aimed(self, shots: list[tuple[Photo, str]], anchors: list[tuple[float, str, bool]]
+               ) -> tuple[list[tuple[Photo, str]], list[str], list[Photo]]:
+        start = self.world.starts[0].along
+        taken: list[tuple[Photo, str]] = []
+        scanned: list[str] = []
+        found: list[Photo] = []
+        for at, label, widens in anchors:
+            if len(shots) + len(taken) >= MAX_OPENINGS:
                 continue
             target = min(range(len(self.cells)), key=lambda i: abs(self.cells[i] - at))
             if self.state[target] in ("seen_close", "hidden", "unscanned"):
@@ -1053,7 +1064,7 @@ class Session:
             *_, f, pano, along, heading, camera, gain = max(options, key=lambda o: o[:4])
             self._spend()
             photo = self._shoot(pano, heading, SWEEP_FOV, 0.0, f"opening_{f}", along=along)
-            shots.append((photo, f"aimed at {_m(at)}: {label}"))
+            taken.append((photo, f"aimed at {_m(at)}: {label}"))
             if widens:
                 side = 1 if at >= start else -1
                 self.ring_floor_m[side] = max(self.ring_floor_m[side], abs(at - start) + SWEEP_TARGET_M)
@@ -1061,7 +1072,7 @@ class Session:
             scanned += lines
             found += more
             self._mark_seen_close(photo)
-        return shots, scanned, found
+        return taken, scanned, found
 
     def _opening_caption(self, p: Photo, label: str) -> str:
         where = "AHEAD-RIGHT" if p.toward == "opening_ahead" else "BEHIND-RIGHT"
@@ -1379,10 +1390,12 @@ class Session:
         lines.append(f"Budget: {EXPLORE_IMAGES} wide images (the opening sweeps below included; 1 per sweep) for "
                      f"looking broadly, {MAX_TILES} tiles for close views (a zoom or look_from costs about 2-4 tiles), "
                      f"{MAX_CONFIRMS} confirmations (free).")
-        lines.append(f"Below: the opening sweeps, taken for you (at most {MAX_OPENINGS}): two from the start, "
-                     "AHEAD-RIGHT and BEHIND-RIGHT, then some aimed at other likely positions (another estimate of "
-                     "the position, the spot across the road from the same-name stop of the other direction, a sign "
-                     "seen from another stop's search). Each "
+        lines.append(f"Below: the opening sweeps, taken for you (at most {MAX_OPENINGS}). When other stops' "
+                     "searches left evidence here (the same-name stop of the other direction found across the road, "
+                     "a sign seen from another stop's search), the openings are aimed only at that evidence. "
+                     "Otherwise: two from the start, AHEAD-RIGHT and BEHIND-RIGHT, then some aimed at other likely "
+                     "positions (another estimate of the position, the spot across the road from the same-name stop "
+                     "of the other direction). Each "
                      "caption says where it was aimed; a likely position no caption names was either in view of an "
                      "earlier one or is not checked yet.")
         return "\n".join(lines)

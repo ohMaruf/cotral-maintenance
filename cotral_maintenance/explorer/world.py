@@ -37,6 +37,17 @@ class Placed:
 
 
 @dataclass(frozen=True)
+class Sighting:
+    seen_from: str
+    confirmed: bool
+    plate: str
+    lat: float
+    lon: float
+    along: float
+    offset: float
+
+
+@dataclass(frozen=True)
 class Panorama:
     pano_id: str
     lat: float
@@ -60,6 +71,7 @@ class World:
     previous: Placed | None = None
     next: Placed | None = None
     found: list[Placed] = field(default_factory=list)
+    sightings: list[Sighting] = field(default_factory=list)
 
     def cells(self) -> list[float]:
         lo, hi = self.limits

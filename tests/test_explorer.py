@@ -1019,6 +1019,40 @@ def test_signs_left_of_the_road_are_not_zoomed(tmp_path):
     assert abs(angle_diff(only.heading, ours[0])) <= 1.5
 
 
+def test_a_sign_left_of_the_road_is_kept_for_the_other_directions_stops(tmp_path):
+    s = scanning_session(tmp_path, FakeScanner({1: [(100.0, 500.0), (900.0, 500.0)]}))
+    s.begin()
+    (seen,) = s.record()["sightings"]
+    along, offset, _ = s.world.path.locate(s.world.frame.to_xy(seen["lat"], seen["lon"]))
+    assert seen["source"] == "scan" and seen["photo"] == 1 and offset == pytest.approx(-6.0, abs=0.5) and along > 0
+
+
+def test_a_confirmed_sign_not_submitted_is_kept_and_the_submitted_one_is_not(session):
+    spot_and_confirm(session, fermata_or_bus_text="yes", cotral_logo="yes")
+    assert [x["source"] for x in session.record()["sightings"]] == ["confirmed"]
+    session.submit_found(1)
+    assert session.record()["sightings"] == []
+
+
+def test_signs_seen_from_other_searches_on_our_side_open_the_search(tmp_path):
+    from cotral_maintenance.explorer.aerial import place_sightings
+    world = straight_world()
+    ours = dict(zip(("lat", "lon"), FRAME.to_latlon(150.0, -6.0)))
+    world.sightings = place_sightings(world, [
+        ("f2", {"source": "scan", "plate": "", **ours}),
+        ("f3", {"source": "confirmed", "plate": "", **dict(zip(("lat", "lon"), FRAME.to_latlon(420.0, -6.0)))}),
+        ("f4", {"source": "confirmed", "plate": "", **dict(zip(("lat", "lon"), FRAME.to_latlon(200.0, 6.0)))}),
+        ("f5", {"source": "confirmed", "plate": "N. f5", **dict(zip(("lat", "lon"), FRAME.to_latlon(240.0, -6.0)))}),
+        ("f1", {"source": "confirmed", "plate": "", **ours})])
+    s = make_session(tmp_path, world=world)
+    assert [(round(a), label.split(" during")[0]) for a, label, _ in s._anchors()] == [
+        (120, "a Cotral sign confirmed across the road"),
+        (-150, "a possible stop sign spotted by the scanner across the road")]
+    s.prior = s._prior()
+    assert s.cells[max(range(len(s.cells)), key=lambda i: s.prior[i])] == pytest.approx(120, abs=6)
+    assert "SIGNS SEEN FROM OTHER STOPS' SEARCHES" in s._briefing() and "f4" not in s._briefing()
+
+
 def test_scan_tiles_are_capped(tmp_path, monkeypatch):
     from cotral_maintenance.explorer import session as module
     monkeypatch.setattr(module, "MAX_SCAN_TILES", 7)

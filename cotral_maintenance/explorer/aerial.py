@@ -8,7 +8,7 @@ import requests
 from PIL import Image, ImageDraw, ImageFont
 
 from ..fileutils import write_atomic
-from .world import Placed, World
+from .world import Placed, Sighting, World
 
 logger = logging.getLogger(__name__)
 
@@ -168,4 +168,18 @@ def place_found(world: World, found: list[tuple[str, str, float, float]]) -> lis
         partner = name.strip().lower() == world.stop.name.strip().lower() and offset < 0
         out.append(Placed(f"{stop_id} {name} (found)", "found_partner" if partner else "found", lat, lon, along,
                           offset, stop_id))
+    return out
+
+
+def place_sightings(world: World, seen: list[tuple[str, dict]]) -> list[Sighting]:
+    out = []
+    for seen_from, s in seen:
+        if seen_from == world.stop.stop_id:
+            continue
+        xy = world.frame.to_xy(s["lat"], s["lon"])
+        if math.hypot(*xy) > HALF_M * 1.5:
+            continue
+        along, offset, _ = world.path.locate(xy)
+        out.append(Sighting(seen_from, s["source"] == "confirmed", s.get("plate") or "", s["lat"], s["lon"], along,
+                            offset))
     return out

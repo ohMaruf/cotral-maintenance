@@ -13,7 +13,7 @@ from pathlib import Path
 from ..errors import ApiError, CotralMaintenanceError
 from ..caches import BudgetExhausted, MetadataCache, UsageLedger
 from ..explorer import HARNESS_VERSION
-from ..explorer.aerial import EsriTiles, draw_aerial, place_found
+from ..explorer.aerial import EsriTiles, draw_aerial, place_found, place_sightings
 from ..explorer.drawing import draw_map
 from ..explorer.llm import ChatClient, Explorer, LlmConfirmer, LlmScanner
 from ..explorer.session import MAX_IMAGES, MAX_SCAN_TILES, MAX_TILES, Session
@@ -31,6 +31,7 @@ from ..tiles import MapTilesClient
 logger = logging.getLogger(__name__)
 
 PROMPT = Path(__file__).resolve().parents[1] / "explorer" / "prompt.md"
+SIGHTINGS_DEG = 0.012
 
 
 @dataclass
@@ -221,6 +222,11 @@ def make_session(ctx: ExploreContext, row: dict, shapes: dict, work: Path, sv: S
     world.found = place_found(world, [(r["stop_id"], r["name"], r["lat"], r["lon"]) for r in ctx.run.query(
         "select e.stop_id, s.name, e.lat, e.lon from explorations e join stops s using (stop_id) "
         "where e.status = 'found' and e.lat is not null and e.stop_id != ?", (stop_id,))])
+    world.sightings = place_sightings(world, [(r["stop_id"], s) for r in ctx.run.query(
+        "select e.stop_id, json_extract(e.record, '$.sightings') as seen from explorations e join stops s "
+        "using (stop_id) where e.stop_id != ? and abs(s.gtfs_lat - ?) < ? and abs(s.gtfs_lon - ?) < ?",
+        (stop_id, stop.lat, SIGHTINGS_DEG, stop.lon, SIGHTINGS_DEG * 1.4)) if r["seen"]
+        for s in json.loads(r["seen"])])
     aerial = None
     esri = EsriTiles(ctx.paths.cache / "street_map")
     try:

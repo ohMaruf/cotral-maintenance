@@ -144,14 +144,15 @@ def ray_point(origin: XY, bearing: float, distance: float) -> XY:
     return origin[0] + distance * ux, origin[1] + distance * uy
 
 
-def ray_to_sidewalk(path: PathFrame, origin: XY, bearing: float) -> XY | None:
+def ray_to_sidewalk(path: PathFrame, origin: XY, bearing: float, sidewalk: float = SIDEWALK_M,
+                    reach: float = MAX_RANGE_M) -> XY | None:
     previous = None
     step = 0.5
     d = MIN_RANGE_M
-    while d <= MAX_RANGE_M:
+    while d <= reach:
         p = ray_point(origin, bearing, d)
         _, offset, _ = path.locate(p)
-        gap = offset - SIDEWALK_M
+        gap = offset - sidewalk
         if previous is not None and (previous <= 0 < gap or previous >= 0 > gap):
             return p
         previous = gap

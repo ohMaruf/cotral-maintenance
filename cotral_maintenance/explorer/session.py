@@ -12,9 +12,9 @@ from ..fileutils import write_atomic
 from ..provenance import utc_now
 from . import HARNESS_VERSION
 from .confirmer import LOOKALIKE_FEATURES, Confirmer, ConfirmerError, verdict
-from .geometry import Camera, angle_diff, compass, ray_point, ray_to_sidewalk, triangulate, unit
+from .geometry import SIDEWALK_M, Camera, angle_diff, compass, ray_point, ray_to_sidewalk, triangulate, unit
 from ..caches import MetadataCache
-from .world import CELL_M, Panorama, Placed, World, find_panoramas, shared_stretches
+from .world import CELL_M, Panorama, Placed, Sighting, World, find_panoramas, shared_stretches
 
 MAX_IMAGES = 23
 STOP_PHOTOS = 3
@@ -85,6 +85,9 @@ SPREAD = {
 HINT_WEIGHT = {"bus_stop": 0.3, "platform": 0.3, "shelter": 0.3, "stop_position": 0.2, "bus_station": 0.1,
                "found_partner": 0.4}
 HINT_SIGMA_M = 8.0
+SIGHTING_WEIGHT = {True: 0.4, False: 0.2}
+SIGHTING_SAME_M = 10.0
+SIGHTING_REACH_M = 150.0
 SEEN_FACTOR = {"seen_close": 0.1, "blocked": 0.5, "hidden": 0.5, "glimpsed": 0.8}
 CANDIDATE_KINDS = ("sign", "shelter", "pole_with_panel", "bench", "road_marking", "people_waiting")
 GRID = 1000
@@ -186,6 +189,7 @@ class Session:
         self.scanner = scanner
         self.scan_tiles: set[tuple] = set()
         self.scans: list[dict] = []
+        self.sightings: list[dict] = []
         self.photos: list[Photo] = []
         self.candidates: list[Candidate] = []
         self.sweeps = 0
@@ -768,6 +772,9 @@ class Session:
                         f"only where a sign would look clear in the photo itself.")
         kept: list[list[float]] = []
         reach = {id(h): ray_to_sidewalk(self.world.path, camera.position, h[0]) is not None for h in hits}
+        for h in hits:
+            if not reach[id(h)] and self._ray_side(photo, h[0]) == -1:
+                self._note_sighting(photo, h[0], "scan", "")
         hits = [h for h in hits if reach[id(h)] or self._ray_side(photo, h[0]) != -1]
         hits.sort(key=lambda h: not reach[id(h)])
         for h in hits:
@@ -798,6 +805,54 @@ class Session:
         if blocked:
             lines.append(f"SCAN of photo {photo.index}:" + blocked)
         return "\n".join(lines), shown
+
+    def _note_sighting(self, photo: Photo, bearing: float, source: str, plate: str) -> None:
+        point = ray_to_sidewalk(self.world.path, self._camera(photo).position, bearing, -SIDEWALK_M,
+                               SIGHTING_REACH_M)
+        if point is None or any(math.dist(point, self.world.frame.to_xy(s["lat"], s["lon"])) <= SIGHTING_SAME_M
+                                for s in self.sightings if s["source"] == source):
+            return
+        lat, lon = self.world.latlon(point)
+        self.sightings.append({"source": source, "photo": photo.index, "bearing": bearing, "lat": lat, "lon": lon,
+                               "plate": plate})
+
+    def _seen_for_others(self) -> list[dict]:
+        submitted = (self.outcome or {}).get("candidate")
+        out = list(self.sightings)
+        for c in self.candidates:
+            if c.status != "confirmed" or c.index == submitted:
+                continue
+            photo, bearing, _ = c.views[0]
+            if c.basis != "ground_range":
+                out.append({"source": "confirmed", "photo": photo, "bearing": bearing, "lat": c.lat, "lon": c.lon,
+                            "plate": c.plate_text})
+            elif self._sight_side(c) == -1:
+                before = len(self.sightings)
+                self._note_sighting(self._photo(photo), bearing, "confirmed", c.plate_text)
+                out += self.sightings[before:]
+                del self.sightings[before:]
+        return out
+
+    def _sightings_here(self) -> list[Sighting]:
+        lo, hi = self.world.limits
+        own = self.world.stop.stop_id
+        found = [self.world.frame.to_xy(o.lat, o.lon) for o in self.world.found]
+        out = []
+        for s in self.world.sightings:
+            if s.offset < -LEFT_SIDE_M or not lo <= s.along <= hi:
+                continue
+            if any(ch.isdigit() for ch in s.plate) and not plate_matches(s.plate, own):
+                continue
+            xy = self.world.frame.to_xy(s.lat, s.lon)
+            if any(math.dist(xy, f) <= FOUND_OTHER_M for f in found):
+                continue
+            out.append(s)
+        return sorted(out, key=lambda s: (not s.confirmed, abs(s.along - self.world.starts[0].along)))
+
+    def _sighting_label(self, s: Sighting) -> str:
+        what = "a Cotral sign confirmed" if s.confirmed else "a possible stop sign spotted by the scanner"
+        plate = f", plate {s.plate!r}" if s.plate else ""
+        return f"{what} across the road during the search for {s.seen_from}{plate}"
 
     def _narrow(self, pano: Panorama, heading: float, pitch: float, fov: float, toward: str, along: float,
                 parent: int | None = None) -> Photo:
@@ -954,11 +1009,14 @@ class Session:
         out = [(st.along, f"{st.label}, another estimate of this stop's position", False)
                for st in self.world.starts[1:]]
         out += [(o.along, f"across the road from {o.label}", True) for o in found]
+        sightings = self._sightings_here()
+        out += [(s.along, self._sighting_label(s), True) for s in sightings if s.confirmed]
         if not found:
             out += [(h.along, f"across the road from {h.label}{' ' + h.ref if h.ref else ''}, the same-name stop of "
                               f"the other direction in OpenStreetMap", True) for h in partner_osm]
             out += [(o.along, f"across the road from {o.label}, the same-name stop of the other direction "
                               f"(timetable position)", True) for o in partners]
+        out += [(s.along, self._sighting_label(s), True) for s in sightings if not s.confirmed]
         lo, hi = self.world.limits
         kept: list[tuple[float, str, bool]] = []
         for a, label, widens in out:
@@ -1178,6 +1236,11 @@ class Session:
             for i, a in enumerate(self.cells):
                 weights[i] += w * math.exp(-0.5 * ((a - h.along) / HINT_SIGMA_M) ** 2) * CELL_M / (
                     HINT_SIGMA_M * math.sqrt(2 * math.pi))
+        for sg in self._sightings_here():
+            w = SIGHTING_WEIGHT[sg.confirmed]
+            for i, a in enumerate(self.cells):
+                weights[i] += w * math.exp(-0.5 * ((a - sg.along) / HINT_SIGMA_M) ** 2) * CELL_M / (
+                    HINT_SIGMA_M * math.sqrt(2 * math.pi))
         total = sum(weights) or 1.0
         return [w / total for w in weights]
 
@@ -1307,13 +1370,19 @@ class Session:
             lines.append("Other stops already FOUND (their signs are confirmed, a few metres accurate; a sign there is "
                          "theirs): " + "; ".join(f"{o.label} at {_m(o.along)}, {abs(o.offset):.0f} m {_side(o.offset)}"
                                                  for o in w.found) + ".")
+        sightings = self._sightings_here()
+        if sightings:
+            lines.append("SIGNS SEEN FROM OTHER STOPS' SEARCHES, on this route's right-hand side (they belong to some "
+                         "stop; maybe this one): " + "; ".join(f"{self._sighting_label(s)}, at {_m(s.along)}"
+                                                              for s in sightings) + ".")
         lines.append("Panoramas: " + self._panorama_text())
         lines.append(f"Budget: {EXPLORE_IMAGES} wide images (the opening sweeps below included; 1 per sweep) for "
                      f"looking broadly, {MAX_TILES} tiles for close views (a zoom or look_from costs about 2-4 tiles), "
                      f"{MAX_CONFIRMS} confirmations (free).")
         lines.append(f"Below: the opening sweeps, taken for you (at most {MAX_OPENINGS}): two from the start, "
                      "AHEAD-RIGHT and BEHIND-RIGHT, then some aimed at other likely positions (another estimate of "
-                     "the position, the spot across the road from the same-name stop of the other direction). Each "
+                     "the position, the spot across the road from the same-name stop of the other direction, a sign "
+                     "seen from another stop's search). Each "
                      "caption says where it was aimed; a likely position no caption names was either in view of an "
                      "earlier one or is not checked yet.")
         return "\n".join(lines)
@@ -1510,7 +1579,7 @@ class Session:
             "cells": [{"along": a, "state": s, "sides": {str(k): v for k, v in sides.items()}}
                       for a, s, sides in zip(self.cells, self.state, self.sides, strict=True)],
             "photos": [asdict(p) for p in self.photos], "candidates": [asdict(c) for c in self.candidates],
-            "scans": self.scans, "scan_tiles": len(self.scan_tiles),
+            "scans": self.scans, "scan_tiles": len(self.scan_tiles), "sightings": self._seen_for_others(),
             "events": self.events, "outcome": self.outcome,
         }
 

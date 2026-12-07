@@ -502,11 +502,37 @@ def test_a_sign_next_to_another_stop_is_refused_only_when_its_plate_reads_the_ot
     c = session.candidates[0]
     session.world.others.append(Placed("f2 Other stop", "stop", c.lat, c.lon, c.along, c.offset, "f2"))
     c.plate_text = "N.f 2"
-    with pytest.raises(ToolError, match="sign of f2"):
+    with pytest.raises(ToolError, match="exactly the id of f2 Other stop: it is that stop's sign, handed over"):
         session.submit_found(1)
+    assert [x["plate"] for x in session.record()["sightings"]] == ["N.f 2"]
     c.plate_text = ""
     session.submit_found(1)
     assert session.outcome["near_other_stop"] == "f2 Other stop" and session.outcome["plate_matches"] is False
+
+
+def test_plate_reads_are_matched_against_every_stop_nearby_and_only_a_clear_winner_counts():
+    from cotral_maintenance.explorer.session import plate_verdict
+    assert plate_verdict("N.f 10510", "f10910", []) == ("f10910", 1.0)
+    assert plate_verdict("13370", "f13310", ["f13303"]) == ("f13310", 0.5)
+    assert plate_verdict("N.f.77556", "f7556", ["f7511"]) == ("f7556", 1.0)
+    assert plate_verdict("4858", "f4556", ["f4546"])[0] is None
+    assert plate_verdict("N.f 11164", "f2164", ["f2154"])[0] is None
+    assert plate_verdict("3808", "f3806", ["f3801"])[0] is None
+    assert plate_verdict("N.f 2164", "f2164", ["f2154"]) == (None, 0.0)
+    assert plate_verdict("N. f 3801", "f3806", ["f3801"]) == ("f3801", 0.0)
+    assert plate_verdict("800 174 471", "f8096", ["f8109"])[0] is None
+    assert plate_verdict("", "f8096", ["f8109"]) == (None, math.inf)
+
+
+def test_a_sign_whose_plate_is_unclear_stays_with_every_stop_and_a_clear_other_id_goes_to_that_stop(tmp_path):
+    from cotral_maintenance.explorer.aerial import place_sightings
+    world = straight_world([Placed("f3801 Other", "stop", *FRAME.to_latlon(250.0, -9.0), -50.0, 9.0, "f3801")])
+    world.stop = Stop("f3806", "Test stop", world.stop.lat, world.stop.lon)
+    spot = dict(zip(("lat", "lon"), FRAME.to_latlon(420.0, -6.0)))
+    world.sightings = place_sightings(world, [("f2", {"source": "confirmed", "plate": "N.f 3808", **spot}),
+                                              ("f3", {"source": "confirmed", "plate": "N.f 3801", **spot})])
+    s = make_session(tmp_path, world=world)
+    assert [label.split(", plate ")[1] for _, label, _ in s._anchors()] == ["'N.f 3808'"]
 
 
 def test_the_explorer_stopping_is_not_found(session):
@@ -1036,7 +1062,7 @@ def test_a_confirmed_sign_not_submitted_is_kept_and_the_submitted_one_is_not(ses
 
 def test_signs_seen_from_other_searches_on_our_side_open_the_search(tmp_path):
     from cotral_maintenance.explorer.aerial import place_sightings
-    world = straight_world()
+    world = straight_world([Placed("f5 Other", "stop", *FRAME.to_latlon(250.0, -9.0), -50.0, 9.0, "f5")])
     ours = dict(zip(("lat", "lon"), FRAME.to_latlon(150.0, -6.0)))
     world.sightings = place_sightings(world, [
         ("f2", {"source": "scan", "plate": "", **ours}),
@@ -1089,18 +1115,19 @@ def test_a_misread_plate_is_said_to_be_a_misreading(session):
     session.begin()
     session.sweep(at_m=40)
     result = session.zoom(session.photos[-1].index, *at(session, session.photos[-1].index, 520, 330))
-    assert "no stop near here has that id" in result.text and "1 digit from this stop's id f1" in result.text
+    assert "not clearly the id of this stop or of any stop near here" in result.text
+    assert "1 digit from this stop's id f1" in result.text
 
 
 def test_a_plate_with_this_stops_id_or_a_neighbours_is_named(tmp_path):
     lat, lon = FRAME.to_latlon(290.0, -10.0)
-    s = make_session(tmp_path, straight_world([Placed("f7 Other", "stop", lat, lon, -10.0, -10.0, "f7")]),
+    s = make_session(tmp_path, straight_world([Placed("f4 Other", "stop", lat, lon, -10.0, -10.0, "f4")]),
                      PlateConfirmer("f 1", fermata_or_bus_text="yes", cotral_logo="yes"))
     s.begin()
     s.sweep(at_m=40)
     assert "reads this stop's id, f1" in s.zoom(s.photos[-1].index, 500, 500).text
-    s.confirmer.plate = "N.f 7"
-    assert "reads f7 Other's id" in s.zoom(s.photos[-1].index, 400, 500).text
+    s.confirmer.plate = "N.f 4"
+    assert "reads f4 Other's id exactly" in s.zoom(s.photos[-1].index, 400, 500).text
 
 
 def test_a_scan_reply_carries_the_sign_and_what_stands_in_front():

@@ -437,10 +437,20 @@ class Session:
             if math.dist(target, self.world.frame.to_xy(o.lat, o.lon)) <= FOUND_OTHER_M:
                 return (f"candidate {candidate} is {math.dist(target, self.world.frame.to_xy(o.lat, o.lon)):.0f} m "
                         f"from the confirmed sign of {o.label}: it is that stop's sign, not this one's")
-        for o in self._near_others(c):
-            if o.ref and plate_matches(c.plate_text, o.ref) and not plate_matches(c.plate_text, self.world.stop.stop_id):
-                return f"candidate {candidate}'s plate reads {c.plate_text!r}: the sign of {o.label}, not of this stop"
+        owner = self._handed_to(c.plate_text)
+        if owner is not None:
+            return (f"candidate {candidate}'s plate reads {c.plate_text!r}, exactly the id of {owner.label}: it is that "
+                    f"stop's sign, handed over to its search. Move on")
         return None
+
+    def _plate(self, plate_text: str) -> tuple[str | None, float]:
+        return plate_verdict(plate_text, self.world.stop.stop_id, [o.ref for o in self.world.others if o.ref])
+
+    def _handed_to(self, plate_text: str) -> Placed | None:
+        who, miss = self._plate(plate_text)
+        if who is None or miss > 0 or who == self.world.stop.stop_id:
+            return None
+        return next(o for o in self.world.others if o.ref == who)
 
     def _near_others(self, c: Candidate) -> list[Placed]:
         target = self.world.frame.to_xy(c.lat, c.lon)
@@ -506,7 +516,7 @@ class Session:
             self.outcome = None
         confirmed = [c for c in self.candidates if self._refusal(c) is None]
         own = self.world.stop.stop_id
-        for c in sorted(confirmed, key=lambda c: (plate_matches(c.plate_text, own), c.evidence == "cotral_sign",
+        for c in sorted(confirmed, key=lambda c: (self._plate(c.plate_text)[0] == own, c.evidence == "cotral_sign",
                                                    c.index), reverse=True):
             try:
                 stop_photos = self._submit(c)
@@ -662,13 +672,24 @@ class Session:
         if not plate or not re.search(r"\d", plate):
             return said
         own = self.world.stop.stop_id
-        if plate_matches(plate, own):
+        who, miss = self._plate(plate)
+        if who == own and miss == 0:
             return f"{said} (the plate reads this stop's id, {own})"
-        for o in self.world.others:
-            if o.ref and plate_matches(plate, o.ref):
-                return f"{said} (the plate reads {o.label}'s id: that stop's sign)"
-        return (f"{said} (the plate was read as {plate!r}: no stop near here has that id, and plate digits this small "
-                f"are often misread{_digits_off(plate, own)}. It does not show that this is another stop's sign)")
+        if who == own:
+            return (f"{said} (the plate was read as {plate!r}: close to this stop's id {own} and to no other stop's "
+                    f"here, but not exact. Zoom closer for a sharper read before submitting)")
+        if who is not None and miss == 0:
+            owner = next(o for o in self.world.others if o.ref == who)
+            return f"{said} (the plate reads {owner.label}'s id exactly: that stop's sign, not this one's)"
+        close = [i for miss, i in plate_scores(plate, own, [o.ref for o in self.world.others if o.ref])
+                 if miss <= PLATE_MAX_MISS]
+        if len(close) > 1:
+            return (f"{said} (the plate was read as {plate!r}: it could be {' or '.join(close)}, whose ids differ only "
+                    f"by digits that look alike when small. Zoom closer to tell them apart; until then it shows "
+                    f"nothing either way)")
+        return (f"{said} (the plate was read as {plate!r}: it is not clearly the id of this stop or of any stop near "
+                f"here, and plate digits this small are often misread{_digits_off(plate, own)}. It shows nothing "
+                f"either way)")
 
     def _scan_all(self, photos: list[Photo]) -> tuple[list[str], list[Photo]]:
         lines: list[str] = []
@@ -841,7 +862,8 @@ class Session:
         for s in self.world.sightings:
             if s.offset < -LEFT_SIDE_M or not lo <= s.along <= hi:
                 continue
-            if any(ch.isdigit() for ch in s.plate) and not plate_matches(s.plate, own):
+            who, miss = self._plate(s.plate)
+            if who is not None and who != own and miss == 0:
                 continue
             xy = self.world.frame.to_xy(s.lat, s.lon)
             if any(math.dist(xy, f) <= FOUND_OTHER_M for f in found):
@@ -1630,6 +1652,39 @@ def _digits_off(plate_text: str, stop_id: str) -> str:
 
 
 SEARCHING = re.compile(r"\b(looking|checking|check|search\w*|scan\w*|any|anything|something|possibly|maybe|perhaps)\b")
+
+
+CONFUSABLE_DIGITS = {frozenset(p) for p in ("17", "38", "56", "68", "08", "89", "69")}
+PLATE_MAX_MISS = 1.0
+PLATE_MARGIN = 1.0
+
+
+def plate_distance(read: str, number: str) -> float:
+    row = [float(j) for j in range(len(number) + 1)]
+    for i, a in enumerate(read, 1):
+        diagonal, row[0] = row[0], float(i)
+        for j, b in enumerate(number, 1):
+            swap = 0.0 if a == b else 0.5 if frozenset((a, b)) in CONFUSABLE_DIGITS else 1.0
+            diagonal, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, diagonal + swap)
+    return row[-1]
+
+
+def plate_scores(plate_text: str, own: str, others: list[str]) -> list[tuple[float, str]]:
+    reads = [n.lstrip("0") for n in re.findall(r"\d+", plate_text) if n.lstrip("0")]
+    numbers = {i: re.sub(r"\D", "", i).lstrip("0") for i in dict.fromkeys([own, *others])}
+    return sorted((min(plate_distance(r, n) for r in reads), i) for i, n in numbers.items() if reads and n)
+
+
+def plate_verdict(plate_text: str, own: str, others: list[str]) -> tuple[str | None, float]:
+    scored = plate_scores(plate_text, own, others)
+    if not scored:
+        return None, math.inf
+    best, who = scored[0]
+    second = scored[1][0] if len(scored) > 1 else math.inf
+    allowed = min(PLATE_MAX_MISS, (len(re.sub(r"\D", "", who).lstrip("0")) - 1) / 2)
+    if best <= allowed and second - best >= PLATE_MARGIN:
+        return who, best
+    return None, best
 
 
 def plate_matches(plate_text: str, stop_id: str) -> bool:

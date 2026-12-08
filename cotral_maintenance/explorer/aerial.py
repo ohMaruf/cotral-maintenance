@@ -13,11 +13,12 @@ from .world import SEARCH_M, Placed, Sighting, World
 logger = logging.getLogger(__name__)
 
 TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
-ZOOM = 16
-HALF_M = SEARCH_M
+MAX_ZOOM = 18
 SIZE = 900
-LABEL_EVERY_M = 100
-ARROW_EVERY_M = 100
+MARGIN_M = 60.0
+MIN_SPAN_M = 250.0
+MAX_ASPECT = 2.0
+NEARBY_M = 1.5 * SEARCH_M
 ROUTE = (150, 0, 255)
 ROUTE_EDGE = (255, 255, 255)
 
@@ -47,61 +48,78 @@ class EsriTiles:
         self.session.close()
 
 
-def world_px(lat: float, lon: float, z: int = ZOOM) -> tuple[float, float]:
+def world_px(lat: float, lon: float, z: int) -> tuple[float, float]:
     n = 256 * 2 ** z
     return (lon + 180) / 360 * n, (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
 
 
-def metres_per_px(lat: float, z: int = ZOOM) -> float:
+def metres_per_px(lat: float, z: int) -> float:
     return 156543.03392 * math.cos(math.radians(lat)) / 2 ** z
+
+
+def map_frame(world: World) -> tuple[tuple[float, float], float, float]:
+    pts = [world.path.point(a) for a in _steps(*world.reach, 5.0)] + [(0.0, 0.0)]
+    pts.append(world.frame.to_xy(world.starts[0].lat, world.starts[0].lon))
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    w = max(max(xs) - min(xs) + 2 * MARGIN_M, MIN_SPAN_M)
+    h = max(max(ys) - min(ys) + 2 * MARGIN_M, MIN_SPAN_M)
+    w, h = max(w, h / MAX_ASPECT), max(h, w / MAX_ASPECT)
+    return world.frame.to_latlon((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2), w, h
 
 
 def draw_aerial(world: World, out: Path, fetch: FetchTile) -> Path:
     start = world.starts[0]
-    cx, cy = world_px(start.lat, start.lon)
-    half = HALF_M / metres_per_px(start.lat)
-    x0, y0 = cx - half, cy - half
-    tx0, ty0, tx1, ty1 = int(x0 // 256), int(y0 // 256), int((cx + half) // 256), int((cy + half) // 256)
+    (clat, clon), w_m, h_m = map_frame(world)
+    width, height = (SIZE, round(SIZE * h_m / w_m)) if w_m >= h_m else (round(SIZE * w_m / h_m), SIZE)
+    zoom = min(MAX_ZOOM, math.ceil(math.log2(156543.03392 * math.cos(math.radians(clat)) * width / w_m)))
+    cx, cy = world_px(clat, clon, zoom)
+    mpp = metres_per_px(clat, zoom)
+    half_w, half_h = w_m / 2 / mpp, h_m / 2 / mpp
+    x0, y0 = cx - half_w, cy - half_h
+    tx0, ty0, tx1, ty1 = int(x0 // 256), int(y0 // 256), int((cx + half_w) // 256), int((cy + half_h) // 256)
     canvas = Image.new("RGB", ((tx1 - tx0 + 1) * 256, (ty1 - ty0 + 1) * 256))
     for tx in range(tx0, tx1 + 1):
         for ty in range(ty0, ty1 + 1):
-            canvas.paste(Image.open(io.BytesIO(fetch(ZOOM, tx, ty))).convert("RGB"), ((tx - tx0) * 256, (ty - ty0) * 256))
+            canvas.paste(Image.open(io.BytesIO(fetch(zoom, tx, ty))).convert("RGB"),
+                         ((tx - tx0) * 256, (ty - ty0) * 256))
     left, top = x0 - tx0 * 256, y0 - ty0 * 256
-    img = canvas.crop((int(left), int(top), int(left + 2 * half), int(top + 2 * half))).resize((SIZE, SIZE),
-                                                                                                Image.LANCZOS)
-    scale = SIZE / (2 * half)
+    img = canvas.crop((int(left), int(top), int(left + 2 * half_w), int(top + 2 * half_h))).resize(
+        (width, height), Image.LANCZOS)
+    scale = width / (2 * half_w)
+    every = 50 if max(w_m, h_m) <= 700 else 100
     d = ImageDraw.Draw(img, "RGBA")
 
     def px(lat: float, lon: float) -> tuple[float, float]:
-        x, y = world_px(lat, lon)
+        x, y = world_px(lat, lon, zoom)
         return (x - x0) * scale, (y - y0) * scale
 
     def at(along: float) -> tuple[float, float]:
         return px(*world.latlon(world.path.point(along)))
 
     def inside(p) -> bool:
-        return 0 <= p[0] < SIZE and 0 <= p[1] < SIZE
+        return 0 <= p[0] < width and 0 <= p[1] < height
 
     lo, hi = world.limits
     route = [at(a) for a in _steps(lo, hi, 3.0)]
-    d.line(route, fill=ROUTE_EDGE, width=11, joint="curve")
-    d.line(route, fill=ROUTE, width=6, joint="curve")
+    for colour, thick in ((ROUTE_EDGE, 11), (ROUTE, 6)):
+        d.line(route, fill=colour, width=thick)
+        for x, y in route:
+            d.ellipse([x - thick / 2, y - thick / 2, x + thick / 2, y + thick / 2], fill=colour)
     big, small = _font(18), _font(14)
 
     def heading(a: float) -> float | None:
         (x, y), (x2, y2) = at(a), at(min(a + 3, hi))
         return math.atan2(y2 - y, x2 - x) if inside((x, y)) and (x, y) != (x2, y2) else None
 
-    for a in _every(lo, hi, ARROW_EVERY_M):
+    for a in _every(lo, hi, every):
         ang = heading(a)
         if ang is not None:
             x, y = at(a)
             d.polygon([(x + 14 * math.cos(ang), y + 14 * math.sin(ang)),
                        (x + 10 * math.cos(ang + 2.5), y + 10 * math.sin(ang + 2.5)),
-                       (x + 10 * math.cos(ang - 2.5), y + 10 * math.sin(ang - 2.5))], fill=(0, 0, 0),
-                      outline=ROUTE_EDGE, width=2)
+                       (x + 10 * math.cos(ang - 2.5), y + 10 * math.sin(ang - 2.5))], fill=(0, 0, 0))
     taken: list[tuple[float, float, float, float]] = []
-    for a in sorted(_every(lo, hi, LABEL_EVERY_M), key=abs):
+    for a in sorted(_every(lo, hi, every), key=abs):
         ang = heading(a)
         if ang is not None:
             x, y = at(a)
@@ -118,11 +136,13 @@ def draw_aerial(world: World, out: Path, fetch: FetchTile) -> Path:
     for o in world.others:
         if o.ref in found:
             continue
-        _stop_dot(d, px(o.lat, o.lon), (255, 140, 0), f"{o.ref} (other stop)", small, (150, 70, 0))
+        if inside(px(o.lat, o.lon)):
+            _stop_dot(d, px(o.lat, o.lon), (255, 140, 0), f"{o.ref} (other stop)", small, (150, 70, 0))
     for o in world.found:
-        _stop_dot(d, px(o.lat, o.lon), (40, 220, 90), f"{o.ref} FOUND", small, (0, 110, 40))
-    side = f"{2 * HALF_M:.0f} m"
-    _label(d, (170, 14), f"{world.stop.stop_id}: {side} x {side}, north up", big, (0, 0, 0))
+        if inside(px(o.lat, o.lon)):
+            _stop_dot(d, px(o.lat, o.lon), (40, 220, 90), f"{o.ref} FOUND", small, (0, 110, 40))
+    title = f"{world.stop.stop_id}: {w_m:.0f} m x {h_m:.0f} m, north up"
+    _label(d, (12 + d.textlength(title, font=big) / 2, 14), title, big, (0, 0, 0))
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, quality=88)
     return out
@@ -131,19 +151,19 @@ def draw_aerial(world: World, out: Path, fetch: FetchTile) -> Path:
 def caption(world: World) -> str:
     found = f" Green dots: other stops already FOUND (their signs are confirmed: never submit them)." \
         if world.found else ""
-    side = f"{2 * HALF_M:.0f} m"
-    return (f"MAP (street map, north up, {side} x {side} around the start): the purple line edged in white is the "
-            f"bus's path within the search limits, the purple arrows its direction of travel, the labels its "
-            f"positions in metres (each on the right-hand side of its pass); the black ring is the start, blue "
-            f"squares are OSM hints, orange dots other stops (timetable positions)." + found + " Use it to plan where to look: where the path bends, where "
-            "roads join it, where it passes the start again.")
+    _, w_m, h_m = map_frame(world)
+    return (f"MAP (street map, north up, {w_m:.0f} m x {h_m:.0f} m, fitted to the bus's path within the search "
+            f"limits): the purple line edged in white is that path, the black arrows its direction of travel, the "
+            f"labels its positions in metres (each on the right-hand side of its pass); the black ring is the start, blue "
+            f"squares are OSM hints, orange dots other stops (timetable positions)." + found +
+            " Use it to plan where to look: where the path bends, where roads join it, where it passes the start "
+            "again.")
 
 
 def _stop_dot(d, xy, fill, text, font, colour) -> None:
     x, y = xy
-    if 0 <= x < SIZE and 0 <= y < SIZE:
-        d.ellipse([x - 7, y - 7, x + 7, y + 7], fill=fill, outline=(0, 0, 0), width=2)
-        _label(d, (x, y + 20), text, font, colour)
+    d.ellipse([x - 7, y - 7, x + 7, y + 7], fill=fill, outline=(0, 0, 0), width=2)
+    _label(d, (x, y + 20), text, font, colour)
 
 
 def _label(d, xy, text: str, font, fg, bg=(255, 255, 255, 225), taken: list | None = None) -> None:
@@ -184,7 +204,7 @@ def place_found(world: World, found: list[tuple[str, str, float, float]]) -> lis
         if stop_id == world.stop.stop_id:
             continue
         xy = world.frame.to_xy(lat, lon)
-        if math.hypot(*xy) > HALF_M * 1.5:
+        if math.hypot(*xy) > NEARBY_M:
             continue
         along, offset, _ = world.path.locate(xy)
         partner = name.strip().lower() == world.stop.name.strip().lower() and offset < 0
@@ -199,7 +219,7 @@ def place_sightings(world: World, seen: list[tuple[str, dict]]) -> list[Sighting
         if seen_from == world.stop.stop_id:
             continue
         xy = world.frame.to_xy(s["lat"], s["lon"])
-        if math.hypot(*xy) > HALF_M * 1.5:
+        if math.hypot(*xy) > NEARBY_M:
             continue
         along, offset, _ = world.path.locate(xy)
         out.append(Sighting(seen_from, s["source"] == "confirmed", s.get("plate") or "", s["lat"], s["lon"], along,

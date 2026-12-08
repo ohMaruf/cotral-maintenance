@@ -973,7 +973,7 @@ def test_the_map_is_shown_at_begin(tmp_path):
     from cotral_maintenance.explorer.aerial import SIZE, draw_aerial
     world = straight_world()
     out = draw_aerial(world, tmp_path / "aerial.jpg", solid_tile)
-    assert Image.open(out).size == (SIZE, SIZE)
+    assert Image.open(out).size == (SIZE, SIZE // 2)
     s = Session(world, tmp_path / "run", tmp_path / "cache", FakeMetadata(), lambda *a: b"jpeg", FakeConfirmer(),
                 aerial=out)
     result = s.begin()

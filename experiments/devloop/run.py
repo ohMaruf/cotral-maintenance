@@ -21,7 +21,8 @@ def explore(stop: str, args, out: Path) -> dict:
         "command": "uv", "args": ["run", "--extra", "agent", "python", str(HERE / "server.py")],
         "cwd": str(ROOT),
         "env": {"DEVLOOP_STOP": stop, "DEVLOOP_SOURCE_RUN": args.source_run, "DEVLOOP_OUT": str(out),
-                "DEVLOOP_MAX_TURNS": str(args.max_turns), "DEVLOOP_VISION_MODEL": args.vision_model}}}}
+                "DEVLOOP_MAX_TURNS": str(args.max_turns), "DEVLOOP_VISION_MODEL": args.vision_model,
+                "DEVLOOP_BUDGET": str(args.budget)}}}}
     (folder / "mcp.json").write_text(json.dumps(config, indent=1))
     command = ["claude", "-p", "--model", args.model, "--mcp-config", str(folder / "mcp.json"), "--strict-mcp-config",
                "--setting-sources", "", "--tools", "", "--allowedTools", "mcp__explorer__*",
@@ -45,6 +46,7 @@ def main() -> None:
     parser.add_argument("--model", default="haiku", help="the explorer")
     parser.add_argument("--vision-model", default="haiku", help="the confirmer and the scanner")
     parser.add_argument("--max-turns", type=int, default=10)
+    parser.add_argument("--budget", type=float, default=1.0, help="scale every per-stop budget")
     parser.add_argument("--parallel", type=int, default=2)
     parser.add_argument("--timeout", type=int, default=3600)
     args = parser.parse_args()

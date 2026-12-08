@@ -18,7 +18,8 @@ from cotral_maintenance.caches import UsageLedger, key_id, open_metadata_cache
 from cotral_maintenance.explorer.drawing import draw_map
 from cotral_maintenance.explorer.llm import (MAX_REPEATS, STALL_END, STALL_NUDGE, TOOLS, LlmConfirmer, LlmScanner,
                                              call, check, progress)
-from cotral_maintenance.explorer.session import MAX_IMAGES, MAX_SCAN_TILES, MAX_TILES, ToolError
+from cotral_maintenance.explorer import session as session_module
+from cotral_maintenance.explorer.session import ToolError
 from cotral_maintenance.explorer.tileviews import TileViews
 from cotral_maintenance.osm_store import OsmStore
 from cotral_maintenance.pipeline.explore import ExploreContext, make_session
@@ -34,6 +35,10 @@ SOURCE = os.environ["DEVLOOP_SOURCE_RUN"]
 OUT = Path(os.environ["DEVLOOP_OUT"])
 MAX_TURNS = int(os.environ.get("DEVLOOP_MAX_TURNS", "45"))
 VISION_MODEL = os.environ.get("DEVLOOP_VISION_MODEL", "haiku")
+BUDGET = float(os.environ.get("DEVLOOP_BUDGET", "1"))
+for _name in ("EXPLORE_IMAGES", "MAX_TILES", "MAX_SCAN_TILES", "MAX_CONFIRMS", "MAX_CALLS"):
+    setattr(session_module, _name, round(getattr(session_module, _name) * BUDGET))
+session_module.MAX_IMAGES = session_module.EXPLORE_IMAGES + session_module.STOP_PHOTOS
 TRUTH = json.loads((Path(__file__).resolve().parent / "truth.json").read_text())
 
 mcp = MCPServer("explorer")
@@ -58,7 +63,8 @@ def build():
     metadata = open_metadata_cache(paths.cache, sv.get_metadata)
     ledger = UsageLedger(paths.cache / "usage.sqlite")
     kid = key_id(google.api_key)
-    state["reservation"] = ledger.reserve(kid, {"static": MAX_IMAGES, "tiles": MAX_TILES + MAX_SCAN_TILES})
+    state["reservation"] = ledger.reserve(kid, {"static": session_module.MAX_IMAGES,
+                                              "tiles": session_module.MAX_TILES + session_module.MAX_SCAN_TILES})
     state["ledger"] = ledger
     ctx = ExploreContext(run, paths, google, kid, None, {s.stop_id: s for s in load_stops(paths.gtfs / "stops.txt")},
                          OsmStore(paths.osm_store), metadata, ledger)

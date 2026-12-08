@@ -1428,7 +1428,7 @@ def images_of(messages):
             for p in m["content"] if p.get("type") == "image_url"]
 
 
-def test_a_long_search_gets_the_coverage_map_from_half_the_images_then_every_four(session, monkeypatch):
+def test_every_sweep_comes_back_with_the_coverage_map(session):
     from cotral_maintenance.explorer.session import ToolResult
 
     def draw(s, out):
@@ -1436,18 +1436,13 @@ def test_a_long_search_gets_the_coverage_map_from_half_the_images_then_every_fou
         out.write_bytes(b"png")
         return out
 
-    sent = []
-    for used in range(EXPLORE_IMAGES + 1):
-        monkeypatch.setattr(Session, "explore_used", property(lambda self, used=used: used))
-        result = session.coverage(ToolResult("swept"), draw)
-        if result.images:
-            sent.append(used)
-            assert result.text.startswith("swept\n\nCOVERAGE MAP") and result.images[0].parent.name == "maps"
-    assert sent == list(range(EXPLORE_IMAGES // 2, EXPLORE_IMAGES + 1, 4))
+    result = session.coverage(ToolResult("swept"), draw)
+    assert result.text.startswith("swept\n\nCOVERAGE MAP") and result.images[0].parent.name == "maps"
     assert session.events[-1]["tool"] == "coverage_map"
+    assert session.coverage(ToolResult("over", done=True), draw).images == []
 
 
-def test_old_photos_fade_from_the_context_but_candidate_photos_and_the_latest_map_stay():
+def test_old_photos_fade_but_candidate_photos_the_street_map_and_the_latest_coverage_map_stay():
     reference = {"type": "text", "text": "fermata:"}
     first = {"role": "tool", "content": [reference, {"type": "image_url", "image_url": {"url": "ref"}},
                                          {"type": "text", "text": "MAP:"}, {"type": "image_url",
@@ -1458,13 +1453,14 @@ def test_old_photos_fade_from_the_context_but_candidate_photos_and_the_latest_ma
     faded = {}
     fade_photos(messages, shown, keep={2}, turn=3, faded=faded)
     assert images_of(messages) == ["ref", "map1", "p2", "p3", "p4"]
-    messages.append({"role": "tool", "content": [{"type": "text", "text": "MAP:"},
-                                                 {"type": "image_url", "image_url": {"url": "map2"}}]})
+    for url in ("cov1", "cov2"):
+        messages.append({"role": "tool", "content": [{"type": "text", "text": "COVERAGE MAP:"},
+                                                     {"type": "image_url", "image_url": {"url": url}}]})
     fade_photos(messages, shown, keep={2}, turn=4, faded=faded)
-    assert images_of(messages) == ["ref", "p2", "p4", "map2"]
+    assert images_of(messages) == ["ref", "map1", "p2", "p4", "cov2"]
     assert any("PHOTO 1: no longer shown" in (p.get("text") or "") for p in messages[1]["content"])
     fade_photos(messages, shown, keep={2, 1}, turn=5, faded=faded)
-    assert images_of(messages) == ["ref", "p1", "p2", "map2"]
+    assert images_of(messages) == ["ref", "map1", "p1", "p2", "cov2"]
 
 
 def test_no_stop_stretches_come_from_osm_tags_and_points_but_not_junctions():

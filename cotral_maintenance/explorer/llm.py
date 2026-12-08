@@ -176,9 +176,11 @@ def _photo_parts(images: list[Path], session: Session) -> list[dict]:
     parts = []
     for path in images:
         index = next((p.index for p in session.photos if session._file(p) == path), None)
-        if path == session.aerial or path.parent == session.run_dir / "maps":
-            parts += [{"type": "text", "text": "MAP:"}, image_part(path, None if path == session.aerial
-                                                                    else REFERENCE_PX)]
+        if path == session.aerial:
+            parts += [{"type": "text", "text": "MAP:"}, image_part(path, None)]
+            continue
+        if path.parent == session.run_dir / "maps":
+            parts += [{"type": "text", "text": "COVERAGE MAP:"}, image_part(path, REFERENCE_PX)]
             continue
         parts += [{"type": "text", "text": f"PHOTO {index}:" if index else f"{path.stem}:"},
                   image_part(path, None if index else REFERENCE_PX)]
@@ -188,10 +190,10 @@ def _photo_parts(images: list[Path], session: Session) -> list[dict]:
 def fade_photos(messages: list[dict], shown: dict[int, int], keep: set[int], turn: int,
                 faded: dict[int, dict]) -> None:
     maps = [(m, j) for m in messages if isinstance(m["content"], list)
-            for j, part in enumerate(m["content"]) if part.get("text") == "MAP:"]
+            for j, part in enumerate(m["content"]) if part.get("text") == "COVERAGE MAP:"]
     for m, j in maps[:-1]:
         if m["content"][j + 1].get("type") == "image_url":
-            m["content"][j:j + 2] = [{"type": "text", "text": "MAP: no longer shown (a newer map is below)."}]
+            m["content"][j:j + 2] = [{"type": "text", "text": "COVERAGE MAP: no longer shown (a newer one is below)."}]
     for m in messages:
         if not isinstance(m["content"], list):
             continue
@@ -412,7 +414,8 @@ SCAN_PROMPT = ("PHOTO: a street-level photo of a roadside. 1) Where is a Cotral 
                "van, truck or bus, a kiosk, another sign or its pole? Only what stands between the camera and the kerb: a "
                "wall, fence, hedge or building BEHIND the sidewalk hides nothing. Reply with JSON only: "
                '{"signs": [{"x": X, "y": Y, "score": S}, ...], "cover": [[X_FROM, X_TO], ...]} with X, Y the centre of '
-               "each sign, S its score, and X_FROM, X_TO the left and right edges of each thing in front, on a 0-1000 grid of the photo (0,0 "
+               "each sign, S its score, and X_FROM, X_TO the left and right edges of each thing in front, on a "
+               "0-1000 grid of the photo (0,0 "
                'top left, 1000,1000 bottom right); "signs": [] when there is no sign; "cover": [] when nothing could '
                "hide one.")
 

@@ -4,11 +4,11 @@ from dataclasses import dataclass, field
 
 from ..caches import MetadataCache
 from ..osm_match import OsmMatch, match_osm
-from ..osm_store import OsmStore, bbox_around
+from ..osm_store import NoStopPoint, OsmStore, Road, bbox_around
 from ..roadpath import LocalFrame, RoadGraph, match
 from ..routes import Service, clip
 from ..stops import Stop, is_cotral_stop
-from .geometry import PathFrame, angle_diff
+from .geometry import PathFrame, angle_diff, compass
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,11 @@ OTHER_STOP_MAX_OFFSET_M = 30.0
 MIN_SCAN_DATE = "2024-01"
 CELL_M = 4.0
 START_REACH_M = 25.0
+NO_STOP_STEP_M = 2.0
+ROAD_MATCH_M = 8.0
+ROAD_ALIGN_DEG = 30.0
+NO_STOP_POINT_M = 10.0
+EVIDENCE_M = 15.0
 
 
 @dataclass(frozen=True)
@@ -73,6 +78,10 @@ class World:
     next: Placed | None = None
     found: list[Placed] = field(default_factory=list)
     sightings: list[Sighting] = field(default_factory=list)
+    no_stop: list[tuple[float, float, str]] = field(default_factory=list)
+
+    def no_stop_at(self, along: float) -> str:
+        return next((why for a, b, why in self.no_stop if a <= along <= b), "")
 
     def cells(self) -> list[float]:
         lo, hi = self.limits
@@ -190,6 +199,9 @@ def _build_world(stop: Stop, services: list[Service], shapes: dict[str, list[tup
                   hints=sorted(hints, key=lambda h: h.along), others=sorted(others, key=lambda o: o.along),
                   previous=previous, next=following)
     world.panoramas = find_panoramas(world, metadata)
+    evidence = [frame.to_xy(f.lat, f.lon) for f in [*(s for s in starts if s.kind.startswith("osm")), *hints]]
+    world.no_stop = no_stop_stretches(path, frame, roads, store.no_stop_points_in(
+        bbox_around(stop.lat, stop.lon, max(-lo, hi) + 100)), lo, hi, evidence)
     return world
 
 
@@ -246,6 +258,58 @@ def _locate_part(path: PathFrame, xy, split_along: float, before: bool) -> tuple
             rx, ry = path.right(a)
             best = (d, a, (xy[0] - p[0]) * rx + (xy[1] - p[1]) * ry)
     return best[1], best[2]
+
+
+def no_stop_stretches(path: PathFrame, frame: LocalFrame, roads: list[Road], points: list[NoStopPoint],
+                      lo: float, hi: float, evidence: list[tuple[float, float]]) -> list[tuple[float, float, str]]:
+    samples = list(_frange(lo, hi, NO_STOP_STEP_M))
+    xy = [path.point(a) for a in samples]
+    xs, ys = [p[0] for p in xy], [p[1] for p in xy]
+    box = (min(xs) - 30, min(ys) - 30, max(xs) + 30, max(ys) + 30)
+    segments = []
+    for r in roads:
+        pts = [frame.to_xy(*c) for c in r.coords]
+        for a, b in zip(pts, pts[1:]):
+            if max(a[0], b[0]) >= box[0] and min(a[0], b[0]) <= box[2] and max(a[1], b[1]) >= box[1] \
+                    and min(a[1], b[1]) <= box[3]:
+                segments.append((r.no_stop, a, b))
+    why = [""] * len(samples)
+    for i, (a, p) in enumerate(zip(samples, xy, strict=True)):
+        bearing = path.bearing(a)
+        best = None
+        for reason, s0, s1 in segments:
+            d = _segment_distance(p, s0, s1)
+            if d <= ROAD_MATCH_M and (best is None or d < best[0]):
+                along_road = compass(s1[0] - s0[0], s1[1] - s0[1])
+                if min(abs(angle_diff(bearing, along_road)), abs(angle_diff(bearing, along_road + 180))) \
+                        <= ROAD_ALIGN_DEG:
+                    best = (d, reason)
+        if best and best[1]:
+            why[i] = best[1]
+    for q in points:
+        centre = frame.to_xy(q.lat, q.lon)
+        for i, p in enumerate(xy):
+            if not why[i] and math.dist(p, centre) <= NO_STOP_POINT_M:
+                why[i] = q.kind
+    for i, p in enumerate(xy):
+        if any(math.dist(p, e) <= EVIDENCE_M for e in evidence):
+            why[i] = ""
+    out: list[tuple[float, float, str]] = []
+    for a, reason in zip(samples, why, strict=True):
+        if not reason:
+            continue
+        if out and out[-1][2] == reason and a - out[-1][1] <= NO_STOP_STEP_M * 1.5:
+            out[-1] = (out[-1][0], a, reason)
+        else:
+            out.append((a, a, reason))
+    return [(a - NO_STOP_STEP_M / 2, b + NO_STOP_STEP_M / 2, reason) for a, b, reason in out]
+
+
+def _segment_distance(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = dx * dx + dy * dy
+    t = 0.0 if length == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
 
 
 @dataclass(frozen=True)

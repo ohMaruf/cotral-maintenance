@@ -1465,3 +1465,34 @@ def test_old_photos_fade_from_the_context_but_candidate_photos_and_the_latest_ma
     assert any("PHOTO 1: no longer shown" in (p.get("text") or "") for p in messages[1]["content"])
     fade_photos(messages, shown, keep={2, 1}, turn=5, faded=faded)
     assert images_of(messages) == ["ref", "p1", "p2", "map2"]
+
+
+def test_no_stop_stretches_come_from_osm_tags_and_points_but_not_junctions():
+    from cotral_maintenance.explorer.world import no_stop_stretches
+    from cotral_maintenance.osm_store import NoStopPoint, Road
+
+    def road(way, pts, nodes, no_stop="", highway="primary"):
+        return Road(way, highway, "", 0, tuple(nodes), tuple(FRAME.to_latlon(*p) for p in pts), no_stop)
+
+    path = PathFrame([(0.0, 0.0), (600.0, 0.0)], start_s=300.0)
+    roads = [road(1, [(0, 0), (100, 0)], [1, 2]),
+             road(2, [(100, 0), (150, 0)], [2, 3], "roundabout"),
+             road(3, [(150, 0), (400, 0), (600, 0)], [3, 6, 5]),
+             road(4, [(400, 0), (400, 80)], [6, 7], "slip road", highway="primary_link")]
+    crossing = [NoStopPoint(1, "level crossing", *FRAME.to_latlon(500.0, 0.0))]
+    out = no_stop_stretches(path, FRAME, roads, crossing, -300.0, 300.0, [])
+    assert [(round(a), round(b), why) for a, b, why in out] == [(-199, -151, "roundabout"),
+                                                                 (189, 209, "level crossing")]
+    spared = no_stop_stretches(path, FRAME, roads, crossing, -300.0, 300.0, [(500.0, 3.0)])
+    assert [why for *_, why in spared] == ["roundabout"]
+
+
+def test_a_no_stop_stretch_is_never_swept_and_holds_no_odds(tmp_path):
+    world = straight_world()
+    world.no_stop = [(60.0, 80.0, "roundabout")]
+    s = make_session(tmp_path, world)
+    assert state_at(s, 70) == "no_stop" and s.prior[s.cells.index(min(s.cells, key=lambda a: abs(a - 70)))] == 0
+    assert "NO STOP POSSIBLE (the harness does not sweep there): +60 m to +80 m, roundabout" in s._briefing()
+    s.begin()
+    with pytest.raises(ToolError, match="on a roundabout .*no bus stop can be there"):
+        s.sweep(at_m=70)

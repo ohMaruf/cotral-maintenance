@@ -80,7 +80,8 @@ SPOT_PX = 5.0
 NEARBY_STOP_M = 15.0
 FOUND_OTHER_M = 8.0
 BEARING_SPAN_M = 8.0
-STATES = ("not_looked", "glimpsed", "seen_close", "blocked", "hidden", "unscanned")
+STATES = ("not_looked", "glimpsed", "seen_close", "blocked", "hidden", "unscanned", "no_stop")
+CLOSED = ("unscanned", "hidden", "seen_close", "no_stop")
 SPREAD = {
     "osm": ((10, 0.55), (25, 0.19), (50, 0.12), (100, 0.07), (400, 0.07)),
     "places": ((10, 0.38), (25, 0.22), (50, 0.20), (100, 0.14), (400, 0.06)),
@@ -212,7 +213,8 @@ class Session:
         self.events: list[dict] = []
         cells = world.cells()
         self.cells = cells
-        self.state = ["not_looked" if world.scanned(a) else "unscanned" for a in cells]
+        self.state = ["no_stop" if world.no_stop_at(a) else "not_looked" if world.scanned(a) else "unscanned"
+                      for a in cells]
         self.sides: list[dict[int, bool]] = [{} for _ in cells]
         self._sidewalk = [world.path.sidewalk(a) for a in cells]
         self.bends = self._find_bends()
@@ -425,7 +427,7 @@ class Session:
         out = draw(self, self.run_dir / "maps" / f"coverage_{used:02d}.png")
         text = (f"COVERAGE MAP, sent because the search is taking long ({used} of {EXPLORE_IMAGES} wide images used): "
                 f"the sidewalk looked at so far, drawn beside the path, and the photo cones. Green is seen close, grey "
-                f"not looked, pale blue only glimpsed, yellow blocked from one side. A stop missed so far is often in "
+                f"not looked, pale blue only glimpsed, yellow blocked from one side, pink no stop possible. A stop missed so far is often in "
                 f"a gap between two sweeps or round a bend that a view cut: look for grey or pale blue gaps inside "
                 f"the ring before going further out.")
         self._log("coverage_map", {}, ToolResult(text, [out]))
@@ -584,6 +586,11 @@ class Session:
         lo, hi = self.world.limits
         if not lo - 20 <= at_m <= hi + 20:
             raise ToolError(f"{_m(at_m)} is outside the search limits ({_m(lo)} to {_m(hi)})")
+        why = self.world.no_stop_at(at_m)
+        if why:
+            a, b = next((a, b) for a, b, w in self.world.no_stop if a <= at_m <= b)
+            raise ToolError(f"{_m(at_m)} is on a {why} ({_m(a)} to {_m(b)}): no bus stop can be there. Sweep just "
+                            f"before or after it.")
         self._refuse_outside_ring(at_m)
         options, error = self._sweep_options(at_m, facing, scan)
         if not options:
@@ -1121,7 +1128,7 @@ class Session:
             if len(shots) + len(taken) >= MAX_OPENINGS:
                 continue
             target = min(range(len(self.cells)), key=lambda i: abs(self.cells[i] - at))
-            if self.state[target] in ("seen_close", "hidden", "unscanned"):
+            if self.state[target] in CLOSED:
                 continue
             options, _ = self._sweep_options(at, None, None)
             options = [o for o in options if o[0]]
@@ -1228,7 +1235,8 @@ class Session:
         for x, d in self.bends:
             if x in self.corners_done:
                 continue
-            near = [i for i, a in enumerate(self.cells) if abs(a - x) <= CORNER_M and self.state[i] != "unscanned"]
+            near = [i for i, a in enumerate(self.cells) if abs(a - x) <= CORNER_M
+                    and self.state[i] not in ("unscanned", "no_stop")]
             if not near:
                 continue
             done = sum(1 for i in near if self.state[i] in ("seen_close", "hidden")) / len(near)
@@ -1238,7 +1246,7 @@ class Session:
 
     def _mark_seen_close(self, photo: Photo) -> None:
         for i, close, side, covered in self._views(self._camera(photo), photo.along, photo.strip, photo.cover):
-            if self.state[i] in ("unscanned", "hidden", "seen_close"):
+            if self.state[i] in CLOSED:
                 continue
             if not close:
                 if self.state[i] == "not_looked":
@@ -1254,7 +1262,7 @@ class Session:
         out = []
         for i, close, side, _ in self._views(camera, along, strip, []):
             st = self.state[i]
-            if st in ("unscanned", "hidden", "seen_close"):
+            if st in CLOSED:
                 continue
             if (close and (st != "blocked" or side not in self.sides[i])) or st == "not_looked":
                 out.append(i)
@@ -1318,6 +1326,7 @@ class Session:
             for i, a in enumerate(self.cells):
                 weights[i] += w * math.exp(-0.5 * ((a - sg.along) / HINT_SIGMA_M) ** 2) * CELL_M / (
                     HINT_SIGMA_M * math.sqrt(2 * math.pi))
+        weights = [0.0 if st == "no_stop" else w for w, st in zip(weights, self.state, strict=True)]
         total = sum(weights) or 1.0
         return [w / total for w in weights]
 
@@ -1422,6 +1431,9 @@ class Session:
         if w.next:
             lines.append(f"Next stop of this route: {w.next.label} at {_m(w.next.along)}.")
         lines.append("The path: " + self._path_text())
+        if w.no_stop:
+            lines.append("NO STOP POSSIBLE (the harness does not sweep there): " + "; ".join(
+                f"{_m(a)} to {_m(b)}, {why}" for a, b, why in w.no_stop) + ".")
         lines.extend(self._shared_text())
         trust = {"osm_ref": "OpenStreetMap object tagged with this stop's id: usually within 10 m of the stop",
                  "osm_nearest": "OpenStreetMap stop-like object nearest this stop: usually within 10-25 m",
@@ -1661,6 +1673,7 @@ class Session:
             "previous": asdict(w.previous) if w.previous else None, "next": asdict(w.next) if w.next else None,
             "shared": [asdict(s) for s in self.shared],
             "panoramas": [asdict(p) for p in w.panoramas],
+            "no_stop": [list(n) for n in w.no_stop],
             "cells": [{"along": a, "state": s, "sides": {str(k): v for k, v in sides.items()}}
                       for a, s, sides in zip(self.cells, self.state, self.sides, strict=True)],
             "photos": [asdict(p) for p in self.photos], "candidates": [asdict(c) for c in self.candidates],

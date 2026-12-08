@@ -26,6 +26,9 @@ other tools and no other source of information.
   sidewalk: a position far along the path (say +180 m) can be physically right next to the start.
 - The starting positions are estimates, often 10-50 m off, sometimes 100-200 m, ahead or behind with equal
   odds. An OpenStreetMap start is the most accurate: the stop is usually within 10 m of it. OpenStreetMap hints are stop-like objects mapped by volunteers: a good reason to look there, never proof.
+- A bus stop is never inside a roundabout or an intersection, on a slip road or ramp, on a motorway, in a tunnel, on
+  a level crossing or at a toll booth. It CAN be right beside a junction, at the corner of a side road. The briefing lists such stretches of the path (NO STOP POSSIBLE): the harness
+  does not sweep them.
 - "Other stops nearby" are different stops: never submit their sign.
 - Unscanned stretches have no Street View: you cannot see them.
 - CORNERS: no view sees round a corner of the path. The sidewalk just past a bend is exactly where a stop often

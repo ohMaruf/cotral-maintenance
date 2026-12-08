@@ -6,14 +6,15 @@ from pathlib import Path
 import requests
 
 from .dataset import Source, sha256_file
-from .osm_store import OsmStore, Road, StopFeature, bus_road, stop_kind
+from .osm_store import (NoStopPoint, OsmStore, Road, StopFeature, bus_road, point_no_stop, road_no_stop,
+                        stop_kind)
 from .provenance import utc_now
 from .stops import load_stops
 
-BUILD_VERSION = 2
+BUILD_VERSION = 3
 REGION_MARGIN_DEG = 0.05
 BATCH = 20_000
-TAG_KEYS = ("highway", "public_transport", "amenity")
+TAG_KEYS = ("highway", "public_transport", "amenity", "railway", "barrier")
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ def stop_feature(osm_id: str, kind: str, lat: float, lon: float, tags: dict[str,
 def read_extract(path: Path, store: OsmStore, region) -> tuple[int, int]:
     roads: list[Road] = []
     stops: list[StopFeature] = []
+    points: list[NoStopPoint] = []
     n_roads = n_stops = 0
     import osmium
 
@@ -50,6 +52,9 @@ def read_extract(path: Path, store: OsmStore, region) -> tuple[int, int]:
             kind = stop_kind(tags)
             if kind and inside(obj.location.lat, obj.location.lon, region):
                 stops.append(stop_feature(f"n{obj.id}", kind, obj.location.lat, obj.location.lon, tags))
+            reason = point_no_stop(tags)
+            if reason and inside(obj.location.lat, obj.location.lon, region):
+                points.append(NoStopPoint(obj.id, reason, obj.location.lat, obj.location.lon))
         elif obj.is_way():
             nodes = [(n.ref, n.lat, n.lon) for n in obj.nodes if n.location.valid()]
             if len(nodes) < 2 or not any(inside(lat, lon, region) for _, lat, lon in nodes):
@@ -59,7 +64,7 @@ def read_extract(path: Path, store: OsmStore, region) -> tuple[int, int]:
                 highway, oneway = road
                 roads.append(Road(way_id=obj.id, highway=highway, name=tags.get("name", ""), oneway=oneway,
                                   node_ids=tuple(n[0] for n in nodes),
-                                  coords=tuple((lat, lon) for _, lat, lon in nodes)))
+                                  coords=tuple((lat, lon) for _, lat, lon in nodes), no_stop=road_no_stop(tags)))
             kind = stop_kind(tags)
             if kind:
                 ring = nodes[:-1] if nodes[0][0] == nodes[-1][0] else nodes
@@ -79,6 +84,7 @@ def read_extract(path: Path, store: OsmStore, region) -> tuple[int, int]:
             roads.clear()
     n_roads += store.add_roads(roads)
     n_stops += store.add_stops(stops)
+    store.add_no_stop_points(points)
     return n_roads, n_stops
 
 

@@ -8,7 +8,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 BUS_HIGHWAYS = frozenset({
     "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
@@ -30,6 +30,15 @@ class Road:
     oneway: int
     node_ids: tuple[int, ...]
     coords: tuple[tuple[float, float], ...]
+    no_stop: str = ""
+
+
+@dataclass(frozen=True)
+class NoStopPoint:
+    osm_id: int
+    kind: str
+    lat: float
+    lon: float
 
 
 @dataclass(frozen=True)
@@ -55,6 +64,25 @@ def bus_road(tags: Mapping[str, str]) -> tuple[str, int] | None:
                 tags.get("bus") in OPEN_ACCESS or tags.get("psv") in OPEN_ACCESS):
             return None
     return highway, _bus_oneway(tags)
+
+
+def road_no_stop(tags: Mapping[str, str]) -> str:
+    highway = tags.get("highway", "")
+    if tags.get("junction") in ("roundabout", "circular"):
+        return "roundabout"
+    if highway == "motorway":
+        return "motorway"
+    if highway.endswith("_link"):
+        return "slip road"
+    return ""
+
+
+def point_no_stop(tags: Mapping[str, str]) -> str:
+    if tags.get("railway") == "level_crossing":
+        return "level crossing"
+    if tags.get("barrier") == "toll_booth":
+        return "toll booth"
+    return ""
 
 
 def _bus_oneway(tags: Mapping[str, str]) -> int:
@@ -99,7 +127,6 @@ class OsmStore:
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path)
 
-
     def create(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.unlink(missing_ok=True)
@@ -108,8 +135,11 @@ class OsmStore:
                 PRAGMA user_version = {SCHEMA_VERSION};
                 CREATE TABLE roads (
                     way_id INTEGER PRIMARY KEY, highway TEXT NOT NULL, name TEXT NOT NULL,
-                    oneway INTEGER NOT NULL, node_ids BLOB NOT NULL, coords BLOB NOT NULL);
+                    oneway INTEGER NOT NULL, node_ids BLOB NOT NULL, coords BLOB NOT NULL, no_stop TEXT NOT NULL);
                 CREATE VIRTUAL TABLE roads_rtree USING rtree(way_id, south, north, west, east);
+                CREATE TABLE no_stop_points (osm_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, lat REAL NOT NULL,
+                    lon REAL NOT NULL);
+                CREATE VIRTUAL TABLE no_stop_rtree USING rtree(osm_id, south, north, west, east);
                 CREATE TABLE stops (
                     osm_id TEXT PRIMARY KEY, rtree_id INTEGER UNIQUE NOT NULL, kind TEXT NOT NULL,
                     lat REAL NOT NULL, lon REAL NOT NULL, ref TEXT NOT NULL, name TEXT NOT NULL,
@@ -124,11 +154,23 @@ class OsmStore:
             for road in roads:
                 lats = [c[0] for c in road.coords]
                 lons = [c[1] for c in road.coords]
-                conn.execute("INSERT OR REPLACE INTO roads VALUES (?, ?, ?, ?, ?, ?)", (
+                conn.execute("INSERT OR REPLACE INTO roads VALUES (?, ?, ?, ?, ?, ?, ?)", (
                     road.way_id, road.highway, road.name, road.oneway,
-                    array("q", road.node_ids).tobytes(), array("d", [v for c in road.coords for v in c]).tobytes()))
+                    array("q", road.node_ids).tobytes(), array("d", [v for c in road.coords for v in c]).tobytes(),
+                    road.no_stop))
                 conn.execute("INSERT OR REPLACE INTO roads_rtree VALUES (?, ?, ?, ?, ?)",
                              (road.way_id, min(lats), max(lats), min(lons), max(lons)))
+                count += 1
+        return count
+
+    def add_no_stop_points(self, points: Iterable[NoStopPoint]) -> int:
+        count = 0
+        with closing(self._connect()) as conn, conn:
+            for p in points:
+                conn.execute("INSERT OR REPLACE INTO no_stop_points VALUES (?, ?, ?, ?)",
+                             (p.osm_id, p.kind, p.lat, p.lon))
+                conn.execute("INSERT OR REPLACE INTO no_stop_rtree VALUES (?, ?, ?, ?, ?)",
+                             (p.osm_id, p.lat, p.lat, p.lon, p.lon))
                 count += 1
         return count
 
@@ -154,11 +196,29 @@ class OsmStore:
         with closing(self._connect()) as conn:
             return dict(conn.execute("SELECT key, value FROM meta"))
 
+    def _checked(self) -> sqlite3.Connection:
+        conn = self._connect()
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version != SCHEMA_VERSION:
+            conn.close()
+            raise ValueError(f"the OSM store {self.path} has schema {version}, this code needs {SCHEMA_VERSION}: "
+                             f"rebuild it with `cotral osm build`")
+        return conn
+
+    def no_stop_points_in(self, bbox: BBox) -> list[NoStopPoint]:
+        south, west, north, east = bbox
+        with closing(self._checked()) as conn:
+            rows = conn.execute("""
+                SELECT p.osm_id, p.kind, p.lat, p.lon FROM no_stop_rtree t JOIN no_stop_points p USING (osm_id)
+                WHERE t.north >= ? AND t.south <= ? AND t.east >= ? AND t.west <= ?""",
+                                (south, north, west, east)).fetchall()
+        return [NoStopPoint(*r) for r in rows]
+
     def roads_in(self, bbox: BBox) -> list[Road]:
         south, west, north, east = bbox
-        with closing(self._connect()) as conn:
+        with closing(self._checked()) as conn:
             rows = conn.execute("""
-                SELECT r.way_id, r.highway, r.name, r.oneway, r.node_ids, r.coords
+                SELECT r.way_id, r.highway, r.name, r.oneway, r.node_ids, r.coords, r.no_stop
                 FROM roads_rtree t JOIN roads r ON r.way_id = t.way_id
                 WHERE t.north >= ? AND t.south <= ? AND t.east >= ? AND t.west <= ?""",
                                 (south, north, west, east)).fetchall()
@@ -204,7 +264,8 @@ def _road(row: tuple) -> Road:
     flat = array("d")
     flat.frombytes(row[5])
     coords = tuple((flat[i], flat[i + 1]) for i in range(0, len(flat), 2))
-    return Road(way_id=row[0], highway=row[1], name=row[2], oneway=row[3], node_ids=tuple(node_ids), coords=coords)
+    return Road(way_id=row[0], highway=row[1], name=row[2], oneway=row[3], node_ids=tuple(node_ids), coords=coords,
+                no_stop=row[6])
 
 
 def bbox_around(lat: float, lon: float, radius_m: float) -> BBox:

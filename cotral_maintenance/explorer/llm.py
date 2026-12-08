@@ -404,12 +404,15 @@ class LlmConfirmer:
 SCAN_PROMPT = ("PHOTO: a street-level photo of a roadside. 1) Where is a Cotral bus stop sign like the REFERENCE in "
                "it? It can be small, far away, blurry, partly hidden or seen at an angle; the panel is the same on "
                "both sides. There may be more than one, for example one on each side of the road: give every one. "
+               "Give every sign that could be one, and score how much it looks like a bus stop sign of ANY operator, "
+               "from 0 (clearly something else: a road, direction, crossing, parking or shop sign) to 1 (clearly a bus "
+               "stop sign). "
                "2) Where does something stand in front of the roadside, between the camera and where a "
                "sign pole would stand, big enough to hide a sign: a tree or its foliage, a hedge or bush, a parked "
                "van, truck or bus, a kiosk, another sign or its pole? Only what stands between the camera and the kerb: a "
                "wall, fence, hedge or building BEHIND the sidewalk hides nothing. Reply with JSON only: "
-               '{"signs": [{"x": X, "y": Y}, ...], "cover": [[X_FROM, X_TO], ...]} with X, Y the centre of each sign '
-               "and X_FROM, X_TO the left and right edges of each thing in front, on a 0-1000 grid of the photo (0,0 "
+               '{"signs": [{"x": X, "y": Y, "score": S}, ...], "cover": [[X_FROM, X_TO], ...]} with X, Y the centre of '
+               "each sign, S its score, and X_FROM, X_TO the left and right edges of each thing in front, on a 0-1000 grid of the photo (0,0 "
                'top left, 1000,1000 bottom right); "signs": [] when there is no sign; "cover": [] when nothing could '
                "hide one.")
 
@@ -459,13 +462,16 @@ def parse_scan(text: str) -> ScanReply | None:
     signs = []
     for s in listed:
         if isinstance(s, dict):
-            x, y = _number(s.get("x")), _number(s.get("y"))
+            x, y, score = _number(s.get("x")), _number(s.get("y")), _number(s.get("score"))
         elif isinstance(s, (list, tuple)) and len(s) >= 2:
-            x, y = _number(s[0]), _number(s[1])
+            x, y, score = _number(s[0]), _number(s[1]), _number(s[2]) if len(s) > 2 else None
         else:
             continue
-        if x is not None and y is not None and (_on_grid(x), _on_grid(y)) not in signs:
-            signs.append((_on_grid(x), _on_grid(y)))
+        if x is None or y is None:
+            continue
+        sign = (_on_grid(x), _on_grid(y), 1.0 if score is None else min(max(score, 0.0), 1.0))
+        if all(o[:2] != sign[:2] for o in signs):
+            signs.append(sign)
     if listed and not signs:
         return None
     return ScanReply(signs, cover)

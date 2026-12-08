@@ -1064,6 +1064,16 @@ def test_a_scan_hit_becomes_a_zoom_judged_by_the_confirmer(tmp_path):
     assert s._file(zoom) in result.images
 
 
+def test_a_scan_hit_that_does_not_look_like_a_bus_stop_is_only_noted(tmp_path):
+    scanner = FakeScanner({1: [(300.0, 500.0, 0.1), (700.0, 500.0, 0.8)]})
+    confirmer = FakeConfirmer()
+    s = scanning_session(tmp_path, scanner, confirmer)
+    result = s.begin()
+    assert s.scans[0]["zooms"] == [3] and len(confirmer.seen) == 1
+    assert abs(angle_diff(s.photos[2].heading, s.scans[0]["pieces"][0]["hits"][1][0])) <= 1.5
+    assert "do not look like a bus stop sign, not zoomed on: at (" in result.text and len(s.scans[0]["unlike"]) == 1
+
+
 def test_signs_left_of_the_road_are_not_zoomed(tmp_path):
     s = scanning_session(tmp_path, FakeScanner({1: [(100.0, 500.0), (900.0, 500.0)]}))
     s.begin()
@@ -1166,19 +1176,21 @@ def test_a_scan_reply_carries_the_sign_and_what_stands_in_front():
     assert parse_scan('{"sign": false, "cover": [{"x_from": 10, "x_to": 20}]}').cover == [(10.0, 20.0)]
     assert parse_scan('{"sign": false, "cover": [[100, 300, "tree"], ["5", "9"]]}').cover == [(100.0, 300.0), (5.0, 9.0)]
     assert parse_scan('```json\n{"sign": false}\n```\nNote: {"maybe": 1}') == ScanReply()
-    assert parse_scan('```json\n{"sign": true, "x": 400, "y": 1200, "cover": []}\n```') == ScanReply([(400.0, 1000.0)], [])
+    assert parse_scan('```json\n{"sign": true, "x": 400, "y": 1200, "cover": []}\n```') == ScanReply([(400.0, 1000.0, 1.0)], [])
     assert parse_scan('{"sign": false}') == ScanReply([], [])
     assert parse_scan('{"sign": false, "cover": [[1, "a"], 5]}') == ScanReply([], [])
     assert parse_scan('{"sign": true}') is None and parse_scan("no") is None
-    assert parse_scan('{"sign": true, "x": 1, "y": 2, "signs": null}') == ScanReply([(1.0, 2.0)], [])
+    assert parse_scan('{"sign": true, "x": 1, "y": 2, "signs": null}') == ScanReply([(1.0, 2.0, 1.0)], [])
     assert parse_scan('{"sign": false, "signs": null}') == ScanReply()
     assert parse_scan('{"signs": [{"x": 3}, [400, 300], {"x": 5, "y": 6}], "cover": [[1, 2]]}') == ScanReply(
-        [(400.0, 300.0), (5.0, 6.0)], [(1.0, 2.0)])
+        [(400.0, 300.0, 1.0), (5.0, 6.0, 1.0)], [(1.0, 2.0)])
     assert parse_scan('{"signs": [{"x": 3}]}') is None
     assert parse_scan('{"signs": [{"x": 57, "y": 339}, {"x": 345, "y": 330}], "cover": [[68, 355]]}') == \
-        ScanReply([(57.0, 339.0), (345.0, 330.0)], [(68.0, 355.0)])
+        ScanReply([(57.0, 339.0, 1.0), (345.0, 330.0, 1.0)], [(68.0, 355.0)])
     assert parse_scan('{"signs": [], "cover": []}') == ScanReply()
     assert parse_scan('{"signs": [{"x": 5}]}') is None and parse_scan('{"signs": [3]}') is None
+    assert parse_scan('{"signs": [{"x": 5, "y": 6, "score": 0.2}, [7, 8, "0.9"], {"x": 1, "y": 1, "score": 4}]}') == \
+        ScanReply([(5.0, 6.0, 0.2), (7.0, 8.0, 0.9), (1.0, 1.0, 1.0)], [])
 
 
 def osm_start_world():

@@ -52,6 +52,8 @@ SCAN_SCALE = 3.9
 SCAN_PIECE_PX = 1000
 SCAN_OVERLAP_PX = 120
 SCAN_HITS = 2
+SCAN_ZOOM_SCORE = 0.5
+SCAN_NOTES = 3
 SCAN_SAME_DEG = 2.0
 MAX_SCAN_TILES = 350
 IMAGE_SIZE = (640, 640)
@@ -97,7 +99,7 @@ FetchImage = Callable[[str, float, float, float, int, int], bytes]
 
 @dataclass
 class ScanReply:
-    signs: list[tuple[float, float]] = field(default_factory=list)
+    signs: list[tuple[float, ...]] = field(default_factory=list)
     cover: list[tuple[float, float]] = field(default_factory=list)
 
 
@@ -772,10 +774,10 @@ class Session:
             if answer is None:
                 failed += 1
                 answer = ScanReply()
-            for sx, sy in answer.signs:
+            for sx, sy, *score in answer.signs:
                 px = left + sx / GRID * (right - left)
                 py = sy / GRID * strip.height
-                piece["hits"].append([strip.bearing_of(px), strip.elevation_of(py)])
+                piece["hits"].append([strip.bearing_of(px), strip.elevation_of(py), score[0] if score else 1.0])
             hits += piece["hits"]
             for x0, x1 in answer.cover:
                 b0 = strip.bearing_of(left + min(x0, x1) / GRID * (right - left))
@@ -798,41 +800,58 @@ class Session:
         if failed:
             blocked += (f" The scan got no answer on {failed} of {len(pieces)} pieces: this photo counts as seen close "
                         f"only where a sign would look clear in the photo itself.")
-        kept: list[list[float]] = []
         reach = {id(h): ray_to_sidewalk(self.world.path, camera.position, h[0]) is not None for h in hits}
         for h in hits:
-            if not reach[id(h)] and self._ray_side(photo, h[0]) == -1:
+            if not reach[id(h)] and self._ray_side(photo, h[0]) == -1 and h[2] >= SCAN_ZOOM_SCORE:
                 self._note_sighting(photo, h[0], "scan", "")
         hits = [h for h in hits if reach[id(h)] or self._ray_side(photo, h[0]) != -1]
-        hits.sort(key=lambda h: not reach[id(h)])
+        hits.sort(key=lambda h: (not reach[id(h)], -h[2]))
+        kept: list[list[float]] = []
+        unlike: list[list[float]] = []
         for h in hits:
-            if len(kept) < SCAN_HITS and all(abs(angle_diff(h[0], k[0])) > SCAN_SAME_DEG for k in kept):
+            if any(abs(angle_diff(h[0], k[0])) <= SCAN_SAME_DEG for k in kept + unlike):
+                continue
+            if h[2] < SCAN_ZOOM_SCORE:
+                if len(unlike) < SCAN_NOTES:
+                    unlike.append(h)
+            elif len(kept) < SCAN_HITS:
                 kept.append(h)
-        if not kept:
-            return (f"SCAN of photo {photo.index}: no stop sign found in its sidewalk {SCAN_RANGE_M[0]:.0f}-"
-                    f"{SCAN_RANGE_M[1]:.0f} m away at 4x resolution. That does not clear it: the scan misses signs "
-                    f"beyond about {CLOSE_M:.0f} m, hidden, or seen edge on." + blocked), []
-        lines, shown = [], []
-        for bearing, elevation in kept:
+
+        def where(bearing: float, elevation: float) -> str:
             x = camera.width / 2 + camera.focal_px * math.tan(math.radians(angle_diff(bearing, camera.heading)))
             y = camera.height / 2 - camera.focal_px * math.tan(math.radians(elevation - camera.pitch))
-            where = f"at ({x / camera.width * GRID:.0f}, {y / camera.height * GRID:.0f})"
+            return f"({x / camera.width * GRID:.0f}, {y / camera.height * GRID:.0f})"
+
+        notes = []
+        if unlike:
+            record["unlike"] = [h[:3] for h in unlike]
+            notes.append(f"SCAN of photo {photo.index}: sign-like things that do not look like a bus stop sign, not "
+                         f"zoomed on: " + ", ".join(f"at {where(b, e)}" for b, e, _ in unlike)
+                         + ". Zoom on one yourself only if it looks like a stop to you.")
+        if not kept:
+            return "\n".join([f"SCAN of photo {photo.index}: no stop sign found in its sidewalk "
+                              f"{SCAN_RANGE_M[0]:.0f}-{SCAN_RANGE_M[1]:.0f} m away at 4x resolution. That does not "
+                              f"clear it: the scan misses signs beyond about {CLOSE_M:.0f} m, hidden, or seen edge on."
+                              + blocked, *notes]), []
+        lines, shown = [], []
+        for bearing, elevation, _ in kept:
+            at = f"at {where(bearing, elevation)}"
             try:
                 z = self._narrow(self._pano(photo.pano_id), bearing, max(-30.0, min(45.0, elevation)),
                                  DEFAULT_ZOOM_FOV, "zoom", along=photo.along, parent=photo.index)
             except ToolError as error:
-                lines.append(f"SCAN of photo {photo.index}: a possible stop sign {where}, but no close view could be "
+                lines.append(f"SCAN of photo {photo.index}: a possible stop sign {at}, but no close view could be "
                              f"taken ({error}).")
                 continue
             record["zooms"].append(z.index)
             views = [z]
             lines.append(f"SCAN of photo {photo.index}: the harness looked at its sidewalk at 4x resolution and saw a "
-                         f"possible stop sign {where}. PHOTO {z.index}: a zoom on it, {self._narrow_note(z)}.\n"
+                         f"possible stop sign {at}. PHOTO {z.index}: a zoom on it, {self._narrow_note(z)}.\n"
                          + self._examine(z, views))
             shown += views
         if blocked:
             lines.append(f"SCAN of photo {photo.index}:" + blocked)
-        return "\n".join(lines), shown
+        return "\n".join(lines + notes), shown
 
     def _note_sighting(self, photo: Photo, bearing: float, source: str, plate: str) -> None:
         point = ray_to_sidewalk(self.world.path, self._camera(photo).position, bearing, -SIDEWALK_M,

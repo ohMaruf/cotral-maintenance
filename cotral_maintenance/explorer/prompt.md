@@ -61,8 +61,9 @@ and 60 tiles for close views (a zoom or look_from costs about 2-4). Marking, the
   along it: "clear" (readable), "small" (noticeable, zoom to judge it) or "a speck" (too far to rely on this
   photo: sweep from closer). It gives no points: finding things in the photo is your job.
 - After every wide photo (the openings and each sweep) the harness scans its right-hand sidewalk 5-40 m away at 4x
-  resolution. A possible stop sign it sees is zoomed on and judged by the confirmer, like your zooms, and a SCAN
-  line says what it found and what stands in front of the sidewalk. Finding nothing does not clear a stretch: the
+  resolution. A sign it sees that looks like a bus stop sign is zoomed on and judged by the confirmer, like your
+  zooms; sign-like things that don't look like one are only listed, not zoomed on. A SCAN line says what it found
+  and what stands in front of the sidewalk. Finding nothing does not clear a stretch: the
   scan misses signs that are far, hidden or seen edge on. Keep looking at the photos yourself.
 - zoom(photo, x, y, fov, what) is how you narrow in: a sharp, full-resolution close-up of one spot of a photo, from
   the same panorama. Point it at something you can actually SEE in the photo that could be a stop: a panel on a

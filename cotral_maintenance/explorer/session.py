@@ -14,7 +14,7 @@ from . import HARNESS_VERSION
 from .confirmer import LOOKALIKE_FEATURES, Confirmer, ConfirmerError, verdict
 from .geometry import SIDEWALK_M, Camera, angle_diff, compass, ray_point, ray_to_sidewalk, triangulate, unit
 from ..caches import MetadataCache
-from .world import CELL_M, Panorama, Placed, Sighting, World, find_panoramas, shared_stretches
+from .world import CELL_M, SEARCH_M, Panorama, Placed, Sighting, World, find_panoramas, shared_stretches
 
 MAX_IMAGES = 23
 STOP_PHOTOS = 3
@@ -168,7 +168,7 @@ class Candidate:
 
 
 def _widen(ring: float) -> float:
-    return ring + max(RING_STEP_M, RING_GROWTH * ring)
+    return min(ring + max(RING_STEP_M, RING_GROWTH * ring), SEARCH_M)
 
 
 class Session:
@@ -275,6 +275,7 @@ class Session:
                             f"waiting, and say what it is. If you see nothing like that, sweep elsewhere.")
         p = self._photo(photo)
         px, py = self._pixel(p, x, y)
+        self._check_reach(self.world.path.along_near(self._point(p, px, py)[1], p.along, 120.0), "that spot")
         camera = self._camera(p)
         heading, pitch = camera.bearing_of(px), max(-30.0, min(45.0, camera.elevation_of(py)))
         z = self._narrow(self._pano(p.pano_id), heading, pitch, fov, "zoom", along=p.along, parent=p.index)
@@ -290,6 +291,7 @@ class Session:
         if not ZOOM_FOV[0] <= fov <= ZOOM_FOV[1]:
             raise ToolError(f"fov must be between {ZOOM_FOV[0]:.0f} and {ZOOM_FOV[1]:.0f}")
         c = self._candidate(candidate)
+        self._check_reach(c.along, f"candidate {candidate}")
         target = self.world.frame.to_xy(c.lat, c.lon)
         used = {self._photo(i).pano_id for i, _, _ in c.views}
         if from_m is not None:
@@ -392,6 +394,7 @@ class Session:
     def find_other_scans(self, at_m: float) -> ToolResult:
         args = {"at_m": at_m}
         self._count_call()
+        self._check_reach(at_m, f"{_m(at_m)}")
         before = {p.pano_id for p in self.world.panoramas}
         self.world.panoramas = find_panoramas(self.world, self.metadata, at=at_m)
         new = [p for p in self.world.panoramas if p.pano_id not in before]
@@ -620,10 +623,14 @@ class Session:
 
     def _ring_text(self) -> str:
         left = RING_EVERY - self.aimed % RING_EVERY
+        balance = (f"One side reaches at most {self.ring_balance_m:.0f} m beyond what the other side has been "
+                   f"swept, until the other side has nothing left to sweep")
+        if self.ring_m >= SEARCH_M:
+            return (f"the ring is at its widest, {SEARCH_M:.0f} m along the path from the start: the stop is never "
+                    f"further. " + balance)
         return (f"the ring is {self.ring_m:.0f} m around the start and widens every {RING_EVERY} sweeps by "
-                f"{RING_GROWTH:.0%} (at least {RING_STEP_M:.0f} m): next to {_widen(self.ring_m):.0f} m after {left} "
-                f"more. One side reaches at most {self.ring_balance_m:.0f} m beyond what the other side has been "
-                f"swept, until the other side has nothing left to sweep")
+                f"{RING_GROWTH:.0%} (at least {RING_STEP_M:.0f} m) up to {SEARCH_M:.0f} m: next to "
+                f"{_widen(self.ring_m):.0f} m after {left} more. " + balance)
 
     def _left_to_sweep(self, lo: float, hi: float) -> bool:
         a = lo
@@ -1302,10 +1309,15 @@ class Session:
             raise ToolError(f"no panorama from scan {scan}" if scan else "no panorama at all")
         return panos
 
+    def _check_reach(self, along: float, what: str) -> None:
+        lo, hi = self.world.reach
+        if not lo <= along <= hi:
+            raise ToolError(f"{what} ({_m(along)} along the path) is too far from the start: the stop is within "
+                            f"{SEARCH_M:.0f} m of it along the bus's path, and nothing beyond {_m(lo)} to {_m(hi)} "
+                            f"is looked at")
+
     def _nearest_pano(self, along: float, scan: str | None) -> Panorama:
-        lo, hi = self.world.limits
-        if not lo - 20 <= along <= hi + 20:
-            raise ToolError(f"{_m(along)} is outside the search limits ({_m(lo)} to {_m(hi)})")
+        self._check_reach(along, "a viewpoint")
         panos = self._usable_panoramas(scan)
         target = self.world.path.point(along)
         best = min(panos, key=lambda p: (math.dist(self._xy(p), target), p.date and -int(p.date[:4])))
@@ -1366,7 +1378,8 @@ class Session:
         lines = [f"STOP {w.stop.stop_id}: {w.stop.name}",
                  f"Positions are metres along the bus's path from the start (0 m), + ahead in the direction of "
                  f"travel, - behind. 'right'/'left' are relative to the direction of travel. The stop is on the "
-                 f"RIGHT-hand sidewalk of travel. Search limits: {_m(lo)} to {_m(hi)}."]
+                 f"RIGHT-hand sidewalk of travel. The stop is within {SEARCH_M:.0f} m of the start ALONG THE PATH, never "
+                 f"further. Search limits: {_m(lo)} to {_m(hi)}."]
         if w.previous:
             lines.append(f"Previous stop of this route: {w.previous.label} at {_m(w.previous.along)}.")
         if w.next:

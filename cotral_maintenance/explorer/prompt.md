@@ -20,6 +20,7 @@ other tools and no other source of information.
 # Where it can be
 - Positions are metres along the bus's path, from the start (0 m): + ahead in the direction of travel,
   - behind. The path follows the real roads the bus drives, including bends, loops and out-and-back stretches.
+- The stop is within 600 m of the start, measured along the path. Nothing further is looked at.
 - The stop is ALWAYS on the RIGHT-hand sidewalk of the direction of travel (bus doors open on the right).
 - Where the briefing says SAME ROAD TWICE, the bus passes the same place twice. Each pass has its own right-hand
   sidewalk: a position far along the path (say +180 m) can be physically right next to the start.
@@ -49,7 +50,7 @@ and 60 tiles for close views (a zoom or look_from costs about 2-4). Marking, the
 - Something between the camera and the kerb (a tree, a parked van, another sign's pole) can hide a sign. The scan
   says where; that stretch is BLOCKED from one side, and a sweep aimed at it looks from the other side.
 - The SEARCH RING: sweeps aim within a distance of the start that starts at 25 m (OpenStreetMap start) or 50 m
-  (others) and widens every 2 sweeps, ahead and behind alike, faster the wider it is (by 30%, at least 25 m).
+  (others) and widens every 2 sweeps, ahead and behind alike, faster the wider it is (by 30%, at least 25 m), up to 600 m.
   One side reaches at most 50 m beyond what the other side has been swept, so the search grows on both sides
   together, until the other side has nothing left to sweep. Most stops are close to the start, so look at the stretch
   near it closely; far out the ring outgrows what sweeps can cover, so leave gaps there and aim where the clues

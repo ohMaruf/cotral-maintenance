@@ -820,6 +820,34 @@ def test_the_ring_widens_faster_the_wider_it_is(tmp_path):
     assert rings == [50, 75, 100, 130, 169, 220, 286, 371, 483]
 
 
+def test_the_ring_stops_widening_at_600_m(tmp_path):
+    s = make_session(tmp_path)
+    s.aimed = 40
+    assert s.ring_m == 600
+    assert "at its widest, 600 m along the path" in s._ring_text()
+
+
+def long_world() -> World:
+    path = PathFrame([(0.0, 0.0), (2000.0, 0.0)], start_s=1000.0)
+    panos = [Panorama(f"p{x}", *FRAME.to_latlon(float(x), 0.0), "2025-06", x - 1000.0, 0.0, "© Google")
+             for x in range(0, 2001, 10)]
+    lat, lon = FRAME.to_latlon(1000.0, 0.0)
+    return World(stop=Stop("f1", "Test", lat, lon), frame=FRAME, path=path, limits=(-600.0, 600.0),
+                 starts=[Placed("GTFS", "gtfs", lat, lon, 0.0, 0.0)], hints=[], others=[], panoramas=panos)
+
+
+def test_viewpoints_reach_100_m_past_the_600_m_search_and_no_further(tmp_path):
+    s = make_session(tmp_path, long_world())
+    assert s.world.reach == (-700.0, 700.0)
+    assert s._nearest_pano(680.0, None).pano_id == "p1680"
+    with pytest.raises(ToolError, match="too far from the start: the stop is within 600 m of it along the bus's path"):
+        s._nearest_pano(720.0, None)
+    with pytest.raises(ToolError, match="too far from the start"):
+        s.find_other_scans(-750.0)
+    with pytest.raises(ToolError, match="outside the search limits"):
+        s.sweep(at_m=650.0)
+
+
 def test_an_opening_widens_its_own_side_without_compounding_the_ring(tmp_path):
     s = make_session(tmp_path)
     s.ring_floor_m[1] = 293.0

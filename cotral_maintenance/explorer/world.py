@@ -13,7 +13,8 @@ from .geometry import PathFrame, angle_diff
 logger = logging.getLogger(__name__)
 
 REACH_M = 1500.0
-MAX_LIMIT_M = 1000.0
+SEARCH_M = 600.0
+VIEWPOINT_SLACK_M = 100.0
 LIMIT_MARGIN_M = 30.0
 PANO_STEP_M = 10.0
 PANO_RADIUS_M = 15.0
@@ -81,6 +82,11 @@ class World:
     def scanned(self, along: float) -> bool:
         p = self.path.point(along)
         return any(math.dist(p, self.frame.to_xy(q.lat, q.lon)) <= UNSCANNED_M for q in self.panoramas)
+
+    @property
+    def reach(self) -> tuple[float, float]:
+        lo, hi = self.limits
+        return max(lo - VIEWPOINT_SLACK_M, self.path.first), min(hi + VIEWPOINT_SLACK_M, self.path.last)
 
     def latlon(self, p) -> tuple[float, float]:
         return self.frame.to_latlon(*p)
@@ -158,11 +164,11 @@ def _build_world(stop: Stop, services: list[Service], shapes: dict[str, list[tup
     following = place(f"{next_stop.stop_id} {next_stop.name}", "stop", next_stop.lat, next_stop.lon,
                       next_stop.stop_id, before=False) if next_stop else None
 
-    lo = max(previous.along / 2 if previous else path.first, -MAX_LIMIT_M, path.first)
-    hi = min(following.along / 2 if following else path.last, MAX_LIMIT_M, path.last)
+    lo = max(previous.along / 2 if previous else path.first, path.first)
+    hi = min(following.along / 2 if following else path.last, path.last)
     lo = min(lo, min(s.along for s in starts) - LIMIT_MARGIN_M)
     hi = max(hi, max(s.along for s in starts) + LIMIT_MARGIN_M)
-    lo, hi = max(lo, path.first), min(hi, path.last)
+    lo, hi = max(lo, path.first, -SEARCH_M), min(hi, path.last, SEARCH_M)
 
     hints = []
     for f in store.stops_in(bbox_around(stop.lat, stop.lon, max(-lo, hi) + 100)):
@@ -196,7 +202,7 @@ def _osm_label(osm: OsmMatch) -> str:
 
 
 def find_panoramas(world: World, metadata: MetadataCache, at: float | None = None) -> list[Panorama]:
-    lo, hi = world.limits
+    lo, hi = world.reach
     if at is None:
         first = math.ceil((lo + world.path.start_s) / PANO_STEP_M) * PANO_STEP_M - world.path.start_s
         probes = [(a, 0.0, PANO_RADIUS_M) for a in _frange(first, hi, PANO_STEP_M)]
@@ -209,6 +215,8 @@ def find_panoramas(world: World, metadata: MetadataCache, at: float | None = Non
         if m is None or m.pano_id in found or not m.is_google or not m.date or m.date < MIN_SCAN_DATE:
             continue
         a, off, _ = world.path.locate(world.frame.to_xy(m.lat, m.lon))
+        if not lo <= a <= hi:
+            continue
         found[m.pano_id] = Panorama(m.pano_id, m.lat, m.lon, m.date, a, off, m.copyright)
     metadata.save()
     return sorted(found.values(), key=lambda p: p.along)

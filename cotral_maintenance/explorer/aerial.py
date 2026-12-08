@@ -8,17 +8,18 @@ import requests
 from PIL import Image, ImageDraw, ImageFont
 
 from ..fileutils import write_atomic
-from .world import Placed, Sighting, World
+from .world import SEARCH_M, Placed, Sighting, World
 
 logger = logging.getLogger(__name__)
 
 TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
-ZOOM = 17
-HALF_M = 300.0
-SIZE = 800
-LABEL_EVERY_M = 50
-ROAD_LEVEL = 246
-GROUND = 70
+ZOOM = 16
+HALF_M = SEARCH_M
+SIZE = 900
+LABEL_EVERY_M = 100
+ARROW_EVERY_M = 100
+ROUTE = (150, 0, 255)
+ROUTE_EDGE = (255, 255, 255)
 
 FetchTile = Callable[[int, int, int], bytes]
 
@@ -68,7 +69,6 @@ def draw_aerial(world: World, out: Path, fetch: FetchTile) -> Path:
     left, top = x0 - tx0 * 256, y0 - ty0 * 256
     img = canvas.crop((int(left), int(top), int(left + 2 * half), int(top + 2 * half))).resize((SIZE, SIZE),
                                                                                                 Image.LANCZOS)
-    img = img.convert("L").point(lambda v: 255 if v > ROAD_LEVEL else GROUND).convert("RGB")
     scale = SIZE / (2 * half)
     d = ImageDraw.Draw(img, "RGBA")
 
@@ -83,21 +83,32 @@ def draw_aerial(world: World, out: Path, fetch: FetchTile) -> Path:
         return 0 <= p[0] < SIZE and 0 <= p[1] < SIZE
 
     lo, hi = world.limits
-    d.line([at(a) for a in _steps(lo, hi, 3.0)], fill=(255, 40, 140, 210), width=5)
+    route = [at(a) for a in _steps(lo, hi, 3.0)]
+    d.line(route, fill=ROUTE_EDGE, width=11, joint="curve")
+    d.line(route, fill=ROUTE, width=6, joint="curve")
     big, small = _font(18), _font(14)
-    a = math.ceil(lo / LABEL_EVERY_M) * LABEL_EVERY_M
-    while a <= hi:
+
+    def heading(a: float) -> float | None:
         (x, y), (x2, y2) = at(a), at(min(a + 3, hi))
-        if inside((x, y)) and (x, y) != (x2, y2):
-            ang = math.atan2(y2 - y, x2 - x)
-            tip = (x + 12 * math.cos(ang), y + 12 * math.sin(ang))
-            d.polygon([tip, (x + 9 * math.cos(ang + 2.5), y + 9 * math.sin(ang + 2.5)),
-                       (x + 9 * math.cos(ang - 2.5), y + 9 * math.sin(ang - 2.5))], fill=(255, 255, 0),
-                      outline=(0, 0, 0))
-            _label(d, (x - 28 * math.sin(ang), y + 28 * math.cos(ang)), f"{a:+.0f}", big, (160, 0, 70))
-        a += LABEL_EVERY_M
+        return math.atan2(y2 - y, x2 - x) if inside((x, y)) and (x, y) != (x2, y2) else None
+
+    for a in _every(lo, hi, ARROW_EVERY_M):
+        ang = heading(a)
+        if ang is not None:
+            x, y = at(a)
+            d.polygon([(x + 14 * math.cos(ang), y + 14 * math.sin(ang)),
+                       (x + 10 * math.cos(ang + 2.5), y + 10 * math.sin(ang + 2.5)),
+                       (x + 10 * math.cos(ang - 2.5), y + 10 * math.sin(ang - 2.5))], fill=(0, 0, 0),
+                      outline=ROUTE_EDGE, width=2)
+    taken: list[tuple[float, float, float, float]] = []
+    for a in sorted(_every(lo, hi, LABEL_EVERY_M), key=abs):
+        ang = heading(a)
+        if ang is not None:
+            x, y = at(a)
+            _label(d, (x - 28 * math.sin(ang), y + 28 * math.cos(ang)), f"{a:+.0f}", big, ROUTE, taken=taken)
     x, y = px(start.lat, start.lon)
-    d.ellipse([x - 11, y - 11, x + 11, y + 11], outline=(255, 255, 0), width=4)
+    d.ellipse([x - 13, y - 13, x + 13, y + 13], outline=ROUTE_EDGE, width=7)
+    d.ellipse([x - 12, y - 12, x + 12, y + 12], outline=(0, 0, 0), width=4)
     for h in world.hints:
         x, y = px(h.lat, h.lon)
         if inside((x, y)):
@@ -110,7 +121,8 @@ def draw_aerial(world: World, out: Path, fetch: FetchTile) -> Path:
         _stop_dot(d, px(o.lat, o.lon), (255, 140, 0), f"{o.ref} (other stop)", small, (150, 70, 0))
     for o in world.found:
         _stop_dot(d, px(o.lat, o.lon), (40, 220, 90), f"{o.ref} FOUND", small, (0, 110, 40))
-    _label(d, (140, 14), f"{world.stop.stop_id}: 600 m x 600 m, north up", big, (0, 0, 0))
+    side = f"{2 * HALF_M:.0f} m"
+    _label(d, (170, 14), f"{world.stop.stop_id}: {side} x {side}, north up", big, (0, 0, 0))
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, quality=88)
     return out
@@ -119,10 +131,11 @@ def draw_aerial(world: World, out: Path, fetch: FetchTile) -> Path:
 def caption(world: World) -> str:
     found = f" Green dots: other stops already FOUND (their signs are confirmed: never submit them)." \
         if world.found else ""
-    return ("MAP (street map, north up, 600 m x 600 m around the start): white lines are roads; the pink line is the "
-            "bus's path, the yellow arrows its direction of travel, the labels its positions in metres (each on the "
-            "right-hand side of its pass); the yellow ring is the start, blue squares are OSM hints, orange dots other "
-            "stops (timetable positions)." + found + " Use it to plan where to look: where the path bends, where "
+    side = f"{2 * HALF_M:.0f} m"
+    return (f"MAP (street map, north up, {side} x {side} around the start): the purple line edged in white is the "
+            f"bus's path within the search limits, the purple arrows its direction of travel, the labels its "
+            f"positions in metres (each on the right-hand side of its pass); the black ring is the start, blue "
+            f"squares are OSM hints, orange dots other stops (timetable positions)." + found + " Use it to plan where to look: where the path bends, where "
             "roads join it, where it passes the start again.")
 
 
@@ -133,11 +146,16 @@ def _stop_dot(d, xy, fill, text, font, colour) -> None:
         _label(d, (x, y + 20), text, font, colour)
 
 
-def _label(d, xy, text: str, font, fg, bg=(255, 255, 255, 225)) -> None:
+def _label(d, xy, text: str, font, fg, bg=(255, 255, 255, 225), taken: list | None = None) -> None:
     b = d.textbbox((0, 0), text, font=font)
     w, h = b[2] - b[0], b[3] - b[1]
     tx, ty = xy[0] - w / 2, xy[1] - h / 2 - b[1]
-    d.rectangle([tx - 3, ty + b[1] - 2, tx + w + 3, ty + b[1] + h + 2], fill=bg)
+    box = (tx - 3, ty + b[1] - 2, tx + w + 3, ty + b[1] + h + 2)
+    if taken is not None:
+        if any(box[0] < o[2] and o[0] < box[2] and box[1] < o[3] and o[1] < box[3] for o in taken):
+            return
+        taken.append(box)
+    d.rectangle(box, fill=bg)
     d.text((tx, ty), text, fill=fg, font=font)
 
 
@@ -149,6 +167,10 @@ def _font(size: int):
         except OSError:
             pass
     return ImageFont.load_default(size)
+
+
+def _every(lo: float, hi: float, step: float) -> list[float]:
+    return [k * step for k in range(math.ceil(lo / step), math.floor(hi / step) + 1)]
 
 
 def _steps(lo: float, hi: float, step: float) -> list[float]:

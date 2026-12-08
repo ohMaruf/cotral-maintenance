@@ -985,7 +985,7 @@ def test_a_stop_already_found_is_placed_and_its_sign_is_never_submitted(session)
     from cotral_maintenance.explorer.aerial import place_found
     spot_and_confirm(session, fermata_or_bus_text="yes")
     c = session.candidates[0]
-    far = FRAME.to_latlon(600.0, 600.0)  # off the map: left out
+    far = FRAME.to_latlon(1500.0, 1500.0)
     session.world.found = place_found(session.world, [("f9", "Found stop", c.lat, c.lon), ("f8", "Far", *far),
                                                       ("f1", "this stop", c.lat, c.lon)])
     assert [o.ref for o in session.world.found] == ["f9"]

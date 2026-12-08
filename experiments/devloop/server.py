@@ -205,4 +205,8 @@ for _fn in (begin, sweep, zoom, look_from, mark_candidate, confirm, submit_found
     register(_fn.__name__, _fn)
 
 if __name__ == "__main__":
-    mcp.run()
+    try:
+        mcp.run()
+    finally:
+        with lock:
+            finish("the agent stopped")

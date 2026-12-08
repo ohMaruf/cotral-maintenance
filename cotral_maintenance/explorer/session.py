@@ -41,6 +41,8 @@ MAX_OPENINGS = 5
 RING_EVERY = 2
 RING_PROBE_M = 10.0
 MAX_CALLS = 100
+COVERAGE_FROM = 0.5
+COVERAGE_EVERY = 4
 SCAN_RANGE_M = (5.0, 40.0)
 CLOSE_M = 30.0
 SWEEP_STANDOFF_M = 15.0
@@ -205,6 +207,7 @@ class Session:
         self.ring_balance_m = RING_BALANCE_M
         self.searched: set[int] = set()
         self.aimed = 0
+        self.coverage_at = -math.inf
         self.outcome: dict | None = None
         self.events: list[dict] = []
         cells = world.cells()
@@ -412,6 +415,21 @@ class Session:
         self._count_call()
         out = draw(self, self.run_dir / "maps" / f"map_{len(self.events) + 1:03d}.png")
         return self._log("show_map", {}, ToolResult(self._state(), [out]))
+
+    def coverage(self, result: ToolResult, draw: Callable[["Session", Path], Path]) -> ToolResult:
+        used = self.explore_used
+        late = used >= EXPLORE_IMAGES * COVERAGE_FROM and used - self.coverage_at >= COVERAGE_EVERY
+        if result.done or self.outcome or not late:
+            return result
+        self.coverage_at = used
+        out = draw(self, self.run_dir / "maps" / f"coverage_{used:02d}.png")
+        text = (f"COVERAGE MAP, sent because the search is taking long ({used} of {EXPLORE_IMAGES} wide images used): "
+                f"the sidewalk looked at so far, drawn beside the path, and the photo cones. Green is seen close, grey "
+                f"not looked, pale blue only glimpsed, yellow blocked from one side. A stop missed so far is often in "
+                f"a gap between two sweeps or round a bend that a view cut: look for grey or pale blue gaps inside "
+                f"the ring before going further out.")
+        self._log("coverage_map", {}, ToolResult(text, [out]))
+        return ToolResult(result.text + "\n\n" + text, [*result.images, out], result.done)
 
     def note(self, text: str) -> ToolResult:
         self._count_call()

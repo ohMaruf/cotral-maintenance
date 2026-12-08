@@ -154,7 +154,7 @@ def call(session: Session, name: str, args: dict, references: list[Path], draw_m
                             "the two opening photos.\n\n" + result.text,
                             references + result.images)
     if name == "sweep":
-        return session.sweep(num("at_m"))
+        return session.coverage(session.sweep(num("at_m")), draw_map)
     if name == "zoom":
         return session.zoom(whole("photo"), num("x"), num("y"), num("fov", 10.0), what=str(args.get("what") or ""))
     if name == "look_from":

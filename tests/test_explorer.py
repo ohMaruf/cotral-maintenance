@@ -1428,6 +1428,25 @@ def images_of(messages):
             for p in m["content"] if p.get("type") == "image_url"]
 
 
+def test_a_long_search_gets_the_coverage_map_from_half_the_images_then_every_four(session, monkeypatch):
+    from cotral_maintenance.explorer.session import ToolResult
+
+    def draw(s, out):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"png")
+        return out
+
+    sent = []
+    for used in range(EXPLORE_IMAGES + 1):
+        monkeypatch.setattr(Session, "explore_used", property(lambda self, used=used: used))
+        result = session.coverage(ToolResult("swept"), draw)
+        if result.images:
+            sent.append(used)
+            assert result.text.startswith("swept\n\nCOVERAGE MAP") and result.images[0].parent.name == "maps"
+    assert sent == list(range(EXPLORE_IMAGES // 2, EXPLORE_IMAGES + 1, 4))
+    assert session.events[-1]["tool"] == "coverage_map"
+
+
 def test_old_photos_fade_from_the_context_but_candidate_photos_and_the_latest_map_stay():
     reference = {"type": "text", "text": "fermata:"}
     first = {"role": "tool", "content": [reference, {"type": "image_url", "image_url": {"url": "ref"}},

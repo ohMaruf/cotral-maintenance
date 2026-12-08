@@ -12,12 +12,14 @@ STATE_COLOUR = {"not_looked": (200, 200, 200), "glimpsed": (190, 220, 245), "blo
                 "seen_close": (40, 170, 90),
                 "hidden": (240, 150, 40), "unscanned": (90, 90, 90)}
 CONE_M = 25.0
+FRAME_M = 30.0
 
 
 def draw_map(session: Session, out: Path) -> Path:
     w = session.world
     lo, hi = w.limits
-    pts = [w.path.point(a) for a in _steps(lo - 20, hi + 20, 5)]
+    near, far = session._ring_span()
+    pts = [w.path.point(a) for a in _steps(max(near - FRAME_M, w.path.first), min(far + FRAME_M, w.path.last), 5)]
     pts += [w.frame.to_xy(p.lat, p.lon) for p in session.photos]
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     span = max(max(xs) - min(xs), max(ys) - min(ys), 60.0) + 40

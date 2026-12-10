@@ -131,7 +131,7 @@ health = "/v1/models"
 
 
 [profiles.remote-inkling]
-description = "Linux server: externally deployed Inkling 2 Mini explorer on vLLM, reasoning effort none; score separately with remote"
+description = "GPU server 192.168.110.85: externally deployed Inkling 2 Mini explorer on vLLM, reasoning effort none; score separately with remote"
 inherit = "remote"
 
 [profiles.remote-inkling.explorer]
@@ -145,8 +145,8 @@ request = { chat_template_kwargs = { reasoning_effort = "none" } }
 [profiles.remote-inkling.explorer.server]
 inherit = false
 kind = "external"
-port = 18155
-base_url = "http://127.0.0.1:18155"
+port = 8000
+base_url = "http://192.168.110.85:8000"
 health = "/v1/models"
 
 

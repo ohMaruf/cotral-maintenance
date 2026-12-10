@@ -15,6 +15,7 @@ from ..osm_store import OsmStore
 from ..places import PlacesClient
 from ..provenance import sha256_file
 from ..runstore import RunStore
+from .. import google_usage
 from .. import versions as V
 from ..servers import ManagedServer
 from ..settings import GoogleKey, Paths, Profile
@@ -41,6 +42,7 @@ class RunRequest:
     allow_new_gtfs: bool = False
     allow_mixed: bool = False
     max_turns: int | None = None
+    local_usage: bool = False
 
 
 class MixedVersions(ValueError):
@@ -108,6 +110,13 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
         google = GoogleKey.from_env() if {"ingest", "explore"} & set(req.phases) else None
         kid = key_id(google.api_key) if google else None
         ledger = UsageLedger(paths.cache / "usage.sqlite", req.caps)
+        if google and not req.local_usage:
+            reported = google_usage.fetch()
+            elsewhere = ledger.account_for(kid, reported.used)
+            logger.info("Google usage this month (project %s): %s; not counted on this machine: %s; left: %s",
+                        reported.project, reported.used, elsewhere, ledger.remaining(kid))
+        elif google:
+            logger.warning("--local-usage: counting only this machine's requests (left: %s)", ledger.remaining(kid))
         osm = OsmStore(paths.osm_store)
         if not paths.osm_store.is_file():
             raise FileNotFoundError(f"no OSM store at {paths.osm_store}: run `cotral osm download` and "

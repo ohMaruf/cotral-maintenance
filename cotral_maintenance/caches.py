@@ -85,13 +85,27 @@ class UsageLedger(_Db):
                                "PRIMARY KEY (month, key_id, api))")
         self.caps = {**FREE_PER_MONTH, **(caps or {})}
         self._reserved: dict[tuple[str, str, str], int] = {}
+        self._elsewhere: dict[tuple[str, str, str], int] = {}
 
-    def used(self, key: str, month: str | None = None) -> dict[str, int]:
+    def local(self, key: str, month: str | None = None) -> dict[str, int]:
         month = month or this_month()
         with self._lock:
             rows = self._conn.execute("SELECT api, used FROM usage WHERE month = ? AND key_id = ?",
                                       (month, key)).fetchall()
         return {api: 0 for api in self.caps} | dict(rows)
+
+    def used(self, key: str, month: str | None = None) -> dict[str, int]:
+        month = month or this_month()
+        return {api: n + self._elsewhere.get((month, key, api), 0) for api, n in self.local(key, month).items()}
+
+    def account_for(self, key: str, reported: dict[str, int], month: str | None = None) -> dict[str, int]:
+        month = month or this_month()
+        local = self.local(key, month)
+        elsewhere = {api: max(n - local.get(api, 0), 0) for api, n in reported.items()}
+        with self._lock:
+            for api, n in elsewhere.items():
+                self._elsewhere[(month, key, api)] = n
+        return elsewhere
 
     def remaining(self, key: str, month: str | None = None) -> dict[str, int]:
         month = month or this_month()

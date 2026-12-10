@@ -61,6 +61,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--cap", action="append", default=[], metavar="API=N",
                      help="monthly cap of billed requests per API key: static, tiles, places "
                           "(default: Google's free tiers 1000, 10000, 5000)")
+    run.add_argument("--local-usage", action="store_true",
+                     help="count only this machine's Google requests against the caps, without asking Google "
+                          "(default: read the project's real counts for the month from Cloud Monitoring)")
     run.add_argument("--allow-new-gtfs", action="store_true", help="accept a GTFS feed that changed since the run began")
     run.add_argument("--max-turns", type=int, default=None, metavar="N",
                      help="end each stop's search after N explorer turns (default 10)")
@@ -190,7 +193,8 @@ def cmd_run(args, paths: Paths) -> int:
         raise ValueError(f"unknown phases: {', '.join(sorted(unknown))}")
     req = RunRequest(run_id=args.run_id, profile=load_profile(paths, args.profile), stops=select(args, paths),
                      phases=phases, chunk=args.chunk, force=tuple(args.force), caps=parse_caps(args.cap),
-                     allow_new_gtfs=args.allow_new_gtfs, allow_mixed=args.allow_mixed, max_turns=args.max_turns)
+                     allow_new_gtfs=args.allow_new_gtfs, allow_mixed=args.allow_mixed, max_turns=args.max_turns,
+                     local_usage=args.local_usage)
     counts = run_pipeline(req, paths)
     print(json.dumps(counts, indent=1))
     return EXIT_OK
@@ -242,12 +246,21 @@ def cmd_unbundle(args, paths: Paths) -> int:
 
 
 def cmd_usage(args, paths: Paths) -> int:
+    from . import google_usage
+
     ledger = UsageLedger(paths.cache / "usage.sqlite")
     key = key_id(GoogleKey.from_env().api_key)
     month = args.month or this_month()
+    out: dict = {"month": month, "key": key, "this_machine": ledger.local(key, month)}
+    if month == this_month() and google_usage.configured():
+        reported = google_usage.fetch()
+        ledger.account_for(key, reported.used, month)
+        out["google"] = {"project": reported.project, "since": reported.since.isoformat(), "billed": reported.used,
+                         "by_method": {f"{s} {m}": n for (s, m), n in sorted(reported.methods.items())
+                                       if s in google_usage.SERVICES}}
     used = ledger.used(key, month)
-    print(json.dumps({"month": month, "key": key, "used": used,
-                      "cap": ledger.caps, "left": {k: ledger.caps[k] - used.get(k, 0) for k in ledger.caps}}, indent=1))
+    out |= {"used": used, "cap": ledger.caps, "left": {k: ledger.caps[k] - used.get(k, 0) for k in ledger.caps}}
+    print(json.dumps(out, indent=1))
     return EXIT_OK
 
 

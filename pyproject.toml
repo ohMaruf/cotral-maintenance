@@ -3,6 +3,7 @@ name = "cotral-maintenance"
 version = "0.2.0"
 requires-python = ">=3.14"
 dependencies = [
+    "google-auth>=2",
     "huggingface-hub>=2.4.0",
     "numpy>=2.5.4",
     "pillow>=13.0.0",

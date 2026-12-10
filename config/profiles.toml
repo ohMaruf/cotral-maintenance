@@ -130,6 +130,26 @@ base_url = "http://127.0.0.1:18155"
 health = "/v1/models"
 
 
+[profiles.remote-inkling]
+description = "Linux server: externally deployed Inkling 2 Mini explorer on vLLM, reasoning effort none; score separately with remote"
+inherit = "remote"
+
+[profiles.remote-inkling.explorer]
+dialect = "strict"
+model = "thinkingmachines/Inkling-2-Mini"
+concurrency = 1
+sampling = { inherit = false, temperature = 1.0 }
+max_tokens = 1024
+request = { chat_template_kwargs = { reasoning_effort = "none" } }
+
+[profiles.remote-inkling.explorer.server]
+inherit = false
+kind = "external"
+port = 18155
+base_url = "http://127.0.0.1:18155"
+health = "/v1/models"
+
+
 [profiles.local-smoke]
 description = "MacBook: TurboFieldfare (Gemma 4 26B-A4B) explorer, Imajev-4B MLX reference server scorer"
 

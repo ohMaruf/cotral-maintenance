@@ -138,7 +138,9 @@ inherit = "remote"
 dialect = "strict"
 model = "Qwen/Qwen4-35B-A3B-FP8"
 concurrency = 1
-sampling = { inherit = false, temperature = 0.7, top_p = 0.8, top_k = 20, min_p = 0.0, presence_penalty = 1.5 }
+# The model card's non-thinking settings, without its presence_penalty = 1.5: the strict dialect never sends it,
+# and it would penalise the repeated keys of the short JSON replies (scans, tool calls) it is not meant for.
+sampling = { inherit = false, temperature = 0.7, top_p = 0.8, top_k = 20, min_p = 0.0 }
 max_tokens = 512
 request = { chat_template_kwargs = { enable_thinking = false } }
 

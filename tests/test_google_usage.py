@@ -12,6 +12,11 @@ def test_only_billed_methods_of_the_pipeline_apis_count():
     assert google_usage.billed_api("street-view-image-backend.googleapis.com", "google.maps.StreetViewImage.GetMetadata") is None
     assert google_usage.billed_api("tile.googleapis.com", "google.maps.tile.v1.StreetViewTiles.GetTile") == "tiles"
     assert google_usage.billed_api("tile.googleapis.com", "google.maps.tile.v1.CreateSession") is None
+    assert google_usage.billed_api("street-view-image-backend.googleapis.com", "google.maps.StreetView.Http") == "static"
+    assert google_usage.billed_api("street-view-image-backend.googleapis.com", "google.maps.StreetViewMetadata.Http") is None
+    assert google_usage.billed_api("tile.googleapis.com", "maps_api.tas.StreetviewService.GetTileMedia") == "tiles"
+    assert google_usage.billed_api("tile.googleapis.com", "maps_api.tas.StreetviewService.GetMetadata") is None
+    assert google_usage.billed_api("tile.googleapis.com", "maps_api.tas.BootstrapService.Bootstrap") is None
     assert google_usage.billed_api("places.googleapis.com", "google.maps.places.v1.Places.SearchNearby") == "places"
     assert google_usage.billed_api("geocoding-backend.googleapis.com", "Geocode") is None
 

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from .errors import ConfigError
+from .settings import ROOT
 
 CREDENTIALS_ENV = "GOOGLE_USAGE_CREDENTIALS"
 PROJECT_ENV = "GOOGLE_USAGE_PROJECT"
@@ -15,7 +16,7 @@ METRIC = "serviceruntime.googleapis.com/api/request_count"
 BILLING_TZ = ZoneInfo("America/Los_Angeles")
 SERVICES = {"street-view-image-backend.googleapis.com": "static", "tile.googleapis.com": "tiles",
             "places.googleapis.com": "places"}
-FREE_METHOD_WORDS = ("metadata", "session")
+FREE_METHOD_WORDS = ("metadata", "session", "bootstrap")
 
 
 @dataclass(frozen=True)
@@ -59,7 +60,8 @@ def fetch(now: datetime | None = None) -> GoogleUsage:
     if not configured():
         raise ConfigError(f"{CREDENTIALS_ENV} is not set: the path of a service account JSON with the Monitoring "
                           f"Viewer role on the Maps project (or pass --local-usage to trust this machine's count)")
-    session, project = _session(Path(os.environ[CREDENTIALS_ENV]).expanduser())
+    path = Path(os.environ[CREDENTIALS_ENV]).expanduser()
+    session, project = _session(path if path.is_absolute() else ROOT / path)
     end = (now or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
     start = month_start(end).astimezone(UTC)
     params = {"filter": f'metric.type="{METRIC}" AND resource.type="consumed_api"',

@@ -13,6 +13,9 @@
 #                          images only in user messages, tool_choice auto)
 #                          or "claude-code" (headless `claude -p` on the logged-in subscription drives the
 #                          harness over MCP; the confirmer and the scanner are fresh `claude -p` calls)
+#                          or "agy" (the same with the Antigravity CLI on the Google subscription; the binary is
+#                          $AGY, else agy on the PATH, else the one inside Gemini.app)
+#                          CLI agents always run at the lowest effort
 #                scorer:   "llamacpp-systemone" (a decision GGUF with its own head, e.g. H2O Lightning:
 #                          llama-server answers /v1/systemone), "llamacpp-readout" (Imajev GGUF on
 #                          llama-server + the trained readout, here) or "systemone" (Imajev's own server)
@@ -38,6 +41,15 @@ dialect = "claude-code"
 model = "haiku"
 concurrency = 2
 server = { kind = "none" }
+
+
+[profiles.gemini-hydrogen]
+description = "Antigravity CLI subscription: Gemini 4 Hydrogen (low) explores, confirms and scans; Imajev-4B MLX scorer on the Mac"
+inherit = "claude-haiku"
+
+[profiles.gemini-hydrogen.explorer]
+dialect = "agy"
+model = "gemini-4-hydrogen-low"
 
 
 [profiles.remote]

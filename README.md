@@ -21,6 +21,7 @@ More detail: [docs/pipeline.md](docs/pipeline.md) (phases, run format, scores, v
 | Where | Profile | Explorer | Scorer | For |
 |---|---|---|---|---|
 | Mac (logged in to Claude Code) | `claude-haiku` (default) | Claude Haiku via headless `claude -p` on the subscription (no API key), driving the harness over MCP | Imajev MLX server | real runs |
+| Mac (logged in to the Antigravity CLI) | `gemini-hydrogen` | Gemini 4 Hydrogen (low) via `agy -p` on the Google subscription; photos reach it as files it opens | Imajev MLX server | real runs |
 | Linux + NVIDIA 16 GB | `remote` | Qwen3.8-27B UD-Q2_K_XL, llama.cpp b11429 CUDA | H2O Lightning 4B Q8_0, llama.cpp b11773 CUDA | real runs |
 | Linux + NVIDIA 16 GB | `remote-imajev` | same | Imajev-4B Q8_0 + its readout | the previous scorer |
 | Mac (Apple silicon) | `local-gguf` | the same Qwen3.8 file, Metal | the same H2O file, Metal | the remote code path, slowly |

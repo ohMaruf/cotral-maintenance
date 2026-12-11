@@ -13,7 +13,7 @@ from pathlib import Path
 from ..errors import ApiError, CotralMaintenanceError
 from ..caches import BudgetExhausted, MetadataCache, UsageLedger
 from ..explorer import HARNESS_VERSION
-from ..explorer.agent import ClaudeCodeClient, CliExplorer, cli_version
+from ..explorer.agent import BACKENDS, CliExplorer, cli_version, vision_client
 from ..explorer.aerial import EsriTiles, draw_aerial, place_found, place_sightings
 from ..explorer.drawing import draw_map
 from ..explorer.llm import MAX_TURNS, ChatClient, Explorer, LlmConfirmer, LlmScanner
@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 PROMPT = Path(__file__).resolve().parents[1] / "explorer" / "prompt.md"
 SIGHTINGS_DEG = 0.012
 ROOT = Path(__file__).resolve().parents[2]
-CLI_DIALECTS = ("claude-code",)
+CLI_DIALECTS = tuple(BACKENDS)
 
 
 @dataclass
@@ -75,7 +75,7 @@ def harness(paths: Paths) -> dict:
 def explorer_description(spec: ModelSpec) -> dict:
     described = {**spec.describe(), "confirmer": "same model, fresh call"}
     if spec.dialect in CLI_DIALECTS:
-        described["cli"] = cli_version()
+        described["cli"] = cli_version(spec.dialect)
     return described
 
 
@@ -182,7 +182,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
     explorer_slot, confirmer_slot = slots
     spec = ctx.spec
     cli = spec.dialect in CLI_DIALECTS
-    client = ClaudeCodeClient(spec.model, ROOT) if cli else \
+    client = vision_client(spec.dialect, spec.model, ROOT) if cli else \
         ChatClient(spec.server.url, spec.model, spec.dialect, spec.sampling, spec.template, spec.max_tokens,
                    request=spec.request)
     confirmer = LlmConfirmer(client, ctx.paths.reference_sign, ctx.paths.lookalikes, log, confirmer_slot)
@@ -197,7 +197,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
         session = made
         references = [ctx.paths.reference_sign, *ctx.paths.lookalikes]
         if cli:
-            agent = CliExplorer(spec.model, PROMPT.read_text(), references, draw_map, ROOT,
+            agent = CliExplorer(spec.dialect, spec.model, PROMPT.read_text(), references, draw_map, ROOT,
                                 ctx.max_turns or MAX_TURNS, should_stop=ctx.stop_event.is_set)
             ended, turns = agent.run(session, work, log, client)
         else:
@@ -220,6 +220,8 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
             billed.update(session.billed_requests())
         sv.close()
         tiles_client.close()
+        if cli:
+            client.close()
         shutil.rmtree(work, ignore_errors=True)
 
 

@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from .errors import ConfigError
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_PROFILE = "remote"
+DEFAULT_PROFILE = "claude-haiku"
 
 
 @dataclass(frozen=True)
@@ -120,7 +120,7 @@ class Profile:
     scorer: ModelSpec
 
 
-EXPLORER_DIALECTS = ("llamacpp", "strict")
+EXPLORER_DIALECTS = ("llamacpp", "strict", "claude-code")
 SCORER_DIALECTS = ("llamacpp-readout", "systemone", "llamacpp-systemone")
 
 
@@ -161,7 +161,7 @@ def _file(value: dict) -> ModelFile:
 
 def _server(value: dict) -> ServerSpec:
     kind = value.get("kind", "external")
-    if kind not in ("llama-server", "command", "external"):
+    if kind not in ("llama-server", "command", "external", "none"):
         raise ConfigError(f"unknown server kind {kind!r}")
     return ServerSpec(kind=kind, port=int(value.get("port", 8080)),
                       files={k: _file(v) for k, v in value.get("files", {}).items()},

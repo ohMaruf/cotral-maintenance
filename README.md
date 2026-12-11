@@ -20,7 +20,8 @@ More detail: [docs/pipeline.md](docs/pipeline.md) (phases, run format, scores, v
 
 | Where | Profile | Explorer | Scorer | For |
 |---|---|---|---|---|
-| Linux + NVIDIA 16 GB | `remote` (default) | Qwen3.8-27B UD-Q2_K_XL, llama.cpp b11429 CUDA | H2O Lightning 4B Q8_0, llama.cpp b11773 CUDA | real runs |
+| Mac (logged in to Claude Code) | `claude-haiku` (default) | Claude Haiku via headless `claude -p` on the subscription (no API key), driving the harness over MCP | Imajev MLX server | real runs |
+| Linux + NVIDIA 16 GB | `remote` | Qwen3.8-27B UD-Q2_K_XL, llama.cpp b11429 CUDA | H2O Lightning 4B Q8_0, llama.cpp b11773 CUDA | real runs |
 | Linux + NVIDIA 16 GB | `remote-imajev` | same | Imajev-4B Q8_0 + its readout | the previous scorer |
 | Mac (Apple silicon) | `local-gguf` | the same Qwen3.8 file, Metal | the same H2O file, Metal | the remote code path, slowly |
 | Mac | `local-imajev` | Qwen3.8, Metal | Imajev-4B Q4_K_M, Metal | the previous scorer |

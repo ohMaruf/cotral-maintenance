@@ -23,6 +23,9 @@ def test_shipped_profiles_load():
         profile = load_profile(paths, name)
         assert profile.explorer.dialect in ("llamacpp", "strict")
         assert profile.scorer.dialect in SCORER_DIALECTS
+    claude = load_profile(paths, "claude-haiku")
+    assert claude.explorer.dialect == "claude-code" and claude.explorer.server.kind == "none"
+    assert claude.scorer.dialect in SCORER_DIALECTS
     local = load_profile(paths, "local-gguf")
     assert local.explorer.concurrency == 1 and local.explorer.dialect == "llamacpp"  # inherited, then overridden
     assert local.scorer.dialect == "llamacpp-systemone" and local.scorer.server.binary.endswith(

@@ -59,6 +59,9 @@ class Servers:
     def ensure(self, role: str) -> None:
         if self.current and self.current[0] == role:
             return
+        if self.specs[role].kind == "none":
+            self.stop()
+            return
         self.stop()
         server = ManagedServer(role, self.specs[role], self.paths.models, self.logs / f"{role}-server.log")
         server.__enter__()

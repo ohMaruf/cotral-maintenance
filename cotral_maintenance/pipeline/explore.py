@@ -13,9 +13,10 @@ from pathlib import Path
 from ..errors import ApiError, CotralMaintenanceError
 from ..caches import BudgetExhausted, MetadataCache, UsageLedger
 from ..explorer import HARNESS_VERSION
+from ..explorer.agent import ClaudeCodeClient, CliExplorer, cli_version
 from ..explorer.aerial import EsriTiles, draw_aerial, place_found, place_sightings
 from ..explorer.drawing import draw_map
-from ..explorer.llm import ChatClient, Explorer, LlmConfirmer, LlmScanner
+from ..explorer.llm import MAX_TURNS, ChatClient, Explorer, LlmConfirmer, LlmScanner
 from ..explorer.session import MAX_IMAGES, MAX_SCAN_TILES, MAX_TILES, Session
 from ..explorer.tileviews import TileViews
 from ..explorer.world import build_world
@@ -32,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 PROMPT = Path(__file__).resolve().parents[1] / "explorer" / "prompt.md"
 SIGHTINGS_DEG = 0.012
+ROOT = Path(__file__).resolve().parents[2]
+CLI_DIALECTS = ("claude-code",)
 
 
 @dataclass
@@ -70,7 +73,10 @@ def harness(paths: Paths) -> dict:
 
 
 def explorer_description(spec: ModelSpec) -> dict:
-    return {**spec.describe(), "confirmer": "same model, fresh call"}
+    described = {**spec.describe(), "confirmer": "same model, fresh call"}
+    if spec.dialect in CLI_DIALECTS:
+        described["cli"] = cli_version()
+    return described
 
 
 def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, str], None] | None = None) -> dict:
@@ -141,6 +147,9 @@ def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, st
 def progress_line(stop_id: str, entry: dict) -> None:
     if "tool_calls" in entry:
         calls = ", ".join(f"{c['name']}({c['arguments'][:80]})" for c in entry["tool_calls"]) or "no tool call"
+        if "timings" not in entry:
+            logger.info("%s turn %d: %s", stop_id, entry["turn"], calls)
+            return
         timings = entry.get("timings") or {}
         logger.info("%s turn %d: %s (%.0f s, %s prompt tokens new, %s generated)", stop_id, entry["turn"], calls,
                     entry.get("seconds") or 0, timings.get("prompt_n"), timings.get("predicted_n"))
@@ -172,8 +181,10 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
     tiles = TileViews(tiles_client)
     explorer_slot, confirmer_slot = slots
     spec = ctx.spec
-    client = ChatClient(spec.server.url, spec.model, spec.dialect, spec.sampling, spec.template, spec.max_tokens,
-                        request=spec.request)
+    cli = spec.dialect in CLI_DIALECTS
+    client = ClaudeCodeClient(spec.model, ROOT) if cli else \
+        ChatClient(spec.server.url, spec.model, spec.dialect, spec.sampling, spec.template, spec.max_tokens,
+                   request=spec.request)
     confirmer = LlmConfirmer(client, ctx.paths.reference_sign, ctx.paths.lookalikes, log, confirmer_slot)
     scanner = LlmScanner(client, ctx.paths.reference_sign, log, confirmer_slot)
     base = {"stop_id": stop_id, "explorer": explorer_description(spec),
@@ -184,16 +195,22 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
         if isinstance(made, tuple):
             return _store_without_search(ctx, base, *made, t0, transcript)
         session = made
-        agent = Explorer(client, PROMPT.read_text(), [ctx.paths.reference_sign, *ctx.paths.lookalikes], draw_map,
-                         explorer_slot, should_stop=ctx.stop_event.is_set)
-        if ctx.max_turns:
-            agent.max_turns = ctx.max_turns
-        ended, turns = agent.run(session, log)
+        references = [ctx.paths.reference_sign, *ctx.paths.lookalikes]
+        if cli:
+            agent = CliExplorer(spec.model, PROMPT.read_text(), references, draw_map, ROOT,
+                                ctx.max_turns or MAX_TURNS, should_stop=ctx.stop_event.is_set)
+            ended, turns = agent.run(session, work, log, client)
+        else:
+            agent = Explorer(client, PROMPT.read_text(), references, draw_map, explorer_slot,
+                             should_stop=ctx.stop_event.is_set)
+            if ctx.max_turns:
+                agent.max_turns = ctx.max_turns
+            ended, turns = agent.run(session, log)
         if ended == "interrupted":
             return "interrupted"
         if ended.startswith("server unreachable"):
             ctx.stop(f"the explorer server is unreachable ({ended})")
-            logger.error("The explorer server is unreachable (%s); stopping", ended)
+            logger.error("The explorer is unreachable (%s); stopping", ended)
             return "server_down"
         session.finish(f"the explorer ended: {ended}")
         _store(ctx, base, session, ended, turns, t0, transcript, work)

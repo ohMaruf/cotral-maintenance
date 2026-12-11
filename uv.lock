@@ -291,6 +291,7 @@ source = { editable = "." }
 dependencies = [
     { name = "google-auth" },
     { name = "huggingface-hub" },
+    { name = "mcp" },
     { name = "numpy" },
     { name = "pillow" },
     { name = "python-dotenv" },
@@ -298,9 +299,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-agent = [
-    { name = "mcp" },
-]
 mac = [
     { name = "mlx", marker = "sys_platform == 'darwin'" },
     { name = "mlx-lm", marker = "sys_platform == 'darwin'" },
@@ -325,7 +323,7 @@ requires-dist = [
     { name = "fastapi", marker = "extra == 'review'", specifier = ">=0.162.0" },
     { name = "google-auth", specifier = ">=2" },
     { name = "huggingface-hub", specifier = ">=2.4.0" },
-    { name = "mcp", marker = "extra == 'agent'", specifier = ">=1.20" },
+    { name = "mcp", specifier = ">=1.20" },
     { name = "mlx", marker = "sys_platform == 'darwin' and extra == 'mac'", specifier = ">=0.32.3,<0.33" },
     { name = "mlx-lm", marker = "sys_platform == 'darwin' and extra == 'mac'", specifier = ">=0.32,<0.33" },
     { name = "mlx-vlm", marker = "sys_platform == 'darwin' and extra == 'mac'", specifier = ">=0.7.4,<0.8" },
@@ -336,7 +334,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2.34.2" },
     { name = "uvicorn", marker = "extra == 'review'", specifier = ">=0.54.0" },
 ]
-provides-extras = ["osm", "review", "agent", "mac"]
+provides-extras = ["osm", "review", "mac"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -1,6 +1,7 @@
 # Model profiles: which explorer and which scorer a run uses, and how their servers start.
 #
-#   uv run cotral run --profile remote ...        (the default: the Linux server with the NVIDIA GPU)
+#   uv run cotral run --profile claude-haiku ...  (the default: Claude Code on the subscription explores)
+#   uv run cotral run --profile remote ...        (the Linux server with the NVIDIA GPU)
 #   uv run cotral run --profile local-smoke ...   (a quick end-to-end check on the Mac)
 #
 # Swapping a model = another profile (or editing one) and a restart; every result records the
@@ -10,6 +11,8 @@
 #   dialect      explorer: "llamacpp" (llama-server: required tool calls, server slots, thinking controls)
 #                          or "strict" (a plain OpenAI server such as TurboFieldfare: no extra fields,
 #                          images only in user messages, tool_choice auto)
+#                          or "claude-code" (headless `claude -p` on the logged-in subscription drives the
+#                          harness over MCP; the confirmer and the scanner are fresh `claude -p` calls)
 #                scorer:   "llamacpp-systemone" (a decision GGUF with its own head, e.g. H2O Lightning:
 #                          llama-server answers /v1/systemone), "llamacpp-readout" (Imajev GGUF on
 #                          llama-server + the trained readout, here) or "systemone" (Imajev's own server)
@@ -17,12 +20,25 @@
 #   concurrency  explorer: stops explored at once (each needs 2 server slots with llamacpp: explorer + confirmer)
 #                scorer:   forward passes in flight
 #   [..server]   how to start the server; kind = "llama-server" | "command" | "external" (already running)
+#                | "none" (no server: claude-code)
 #     files      model files fetched from Hugging Face at a pinned revision into the models directory;
 #                {file:<key>} in args / command is replaced by the local path
 #     args       llama-server arguments ({port} is replaced)
 #     binary     the llama-server to run (default: $LLAMA_SERVER, else llama-server on the PATH)
 #
 # Paths can be overridden with COTRAL_* environment variables (see cotral_maintenance/settings.py).
+
+[profiles.claude-haiku]
+description = "Claude Code subscription: Haiku explores, confirms and scans; Imajev-4B MLX scorer on the Mac"
+inherit = "local-smoke"
+
+[profiles.claude-haiku.explorer]
+inherit = false
+dialect = "claude-code"
+model = "haiku"
+concurrency = 2
+server = { kind = "none" }
+
 
 [profiles.remote]
 description = "Linux + NVIDIA 16 GB (CUDA): Qwen3.8-27B UD-Q2_K_XL explorer, H2O Lightning 4B scorer, both on llama.cpp"

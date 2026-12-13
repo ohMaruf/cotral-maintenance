@@ -289,7 +289,8 @@ def make_session(ctx: ExploreContext, row: dict, shapes: dict, work: Path, sv: S
     else:
         image_cache = ctx.paths.cache / "streetview_images"
     return Session(world, work, image_cache, ctx.metadata, fetch, confirmer, tiles,
-                   {k: v for k, v in ctx.harness.items() if k != "git"}, aerial=aerial, scanner=scanner)
+                   {k: v for k, v in ctx.harness.items() if k != "git"}, aerial=aerial, scanner=scanner,
+                   free_images=isinstance(tiles, BrowserViews))
 
 
 def _store_without_search(ctx: ExploreContext, base: dict, status: str, reason: str, t0: float,

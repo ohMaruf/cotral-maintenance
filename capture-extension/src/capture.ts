@@ -1,7 +1,7 @@
 import type { CaptureError, CaptureRequest, Captured, RenderedView } from "./protocol";
 import type { ProbeReply } from "./content";
 import { CAPTURE_TIMEOUT_MS, decide } from "./decide";
-import { isBlank } from "./image";
+import { framesMatch, isBlank } from "./image";
 import { QuietTracker } from "./quiet";
 import { buildPanoUrl, isConsentUrl, parsePanoUrl } from "./url";
 import { viewMismatch } from "./view";
@@ -21,9 +21,11 @@ interface Frame {
   width: number;
   height: number;
   blank: boolean;
+  pixels: Uint8ClampedArray;
 }
 
 const POLL_MS = 200;
+const STABLE_GAP_MS = 500;
 const tracker = new QuietTracker();
 let windowId: number | undefined;
 let tabId: number | undefined;
@@ -34,7 +36,7 @@ const requestFilter: chrome.webRequest.RequestFilter = {
 };
 
 chrome.webRequest.onBeforeRequest.addListener((d) => {
-  if (d.tabId === tabId) tracker.start(d.requestId);
+  if (d.tabId === tabId) tracker.start(d.requestId, d.url);
 }, requestFilter);
 chrome.webRequest.onCompleted.addListener((d) => {
   if (d.tabId === tabId) tracker.finish(d.requestId);
@@ -133,6 +135,7 @@ async function grab(): Promise<Frame | null> {
     width: bitmap.width,
     height: bitmap.height,
     blank: isBlank(pixels),
+    pixels,
   };
 }
 
@@ -181,11 +184,20 @@ export async function capture(request: CaptureRequest): Promise<Captured> {
       await sleep(POLL_MS);
       continue;
     }
-    if (step.kind === "fail") throw new CaptureFailure(step.code, step.message);
+    if (step.kind === "fail") {
+      const busy = step.code === "timeout" ? `; open requests: ${tracker.busyUrls().join(", ") || "none"}` : "";
+      throw new CaptureFailure(step.code, step.message + busy);
+    }
 
     await probe(true);
     await sleep(150);
+    const before = await shoot();
+    await sleep(STABLE_GAP_MS);
     const frame = await shoot();
+    if (!framesMatch(before.pixels, frame.pixels)) {
+      await sleep(POLL_MS);
+      continue;
+    }
     const after = await chrome.tabs.get(tabId!);
     const finalView = parsePanoUrl(after.url ?? "");
     const mismatch = finalView ? viewMismatch(expected, finalView) : "page URL has no panorama view";

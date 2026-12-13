@@ -10,3 +10,14 @@ export function isBlank(pixels: Uint8ClampedArray, stride = 97): boolean {
   }
   return true;
 }
+
+export function framesMatch(a: Uint8ClampedArray, b: Uint8ClampedArray, stride = 31, tolerance = 2): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4 * stride) {
+    diff += Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!);
+    n += 3;
+  }
+  return n > 0 && diff / n <= tolerance;
+}

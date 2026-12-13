@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..browser.server import CaptureServer
+from ..browser.views import BrowserViews
 from ..errors import ApiError, CotralMaintenanceError
 from ..caches import BudgetExhausted, MetadataCache, UsageLedger
 from ..explorer import HARNESS_VERSION
@@ -51,6 +53,11 @@ class ExploreContext:
     stop_event: threading.Event = field(default_factory=threading.Event)
     stop_reason: str = ""
     max_turns: int | None = None
+    capturer: CaptureServer | None = None
+
+    @property
+    def images(self) -> str:
+        return "browser" if self.capturer else "google"
 
     def stop(self, reason: str) -> None:
         if not self.stop_event.is_set():
@@ -93,7 +100,8 @@ def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, st
         if ctx.stop_event.is_set() or budget_out.is_set():
             return "skipped"
         try:
-            reservation = ctx.ledger.reserve(ctx.key_id, {"static": MAX_IMAGES, "tiles": MAX_TILES + MAX_SCAN_TILES})
+            reservation = None if ctx.capturer else \
+                ctx.ledger.reserve(ctx.key_id, {"static": MAX_IMAGES, "tiles": MAX_TILES + MAX_SCAN_TILES})
         except BudgetExhausted as error:
             if not budget_out.is_set():
                 logger.warning("Google budget: %s. No more stops are started; re-run next month (or raise the cap).",
@@ -115,10 +123,10 @@ def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, st
             return "failed"
         finally:
             slots.put(slot_pair)
-            ctx.ledger.settle(reservation, billed)
-            month = reservation.month
-            for api, n in billed.items():
-                ctx.run.add_usage(month, ctx.key_id, api, n)
+            if reservation is not None:
+                ctx.ledger.settle(reservation, billed)
+                for api, n in billed.items():
+                    ctx.run.add_usage(reservation.month, ctx.key_id, api, n)
 
     with ThreadPoolExecutor(ctx.spec.concurrency, thread_name_prefix="explore") as pool:
         futures = {pool.submit(task, i): i for i in stop_ids}
@@ -178,7 +186,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
     started_at, t0 = utc_now(), time.monotonic()
     sv = StreetViewClient(ctx.google.api_key, 20.0, ctx.google.referrer)
     tiles_client = MapTilesClient(ctx.google.api_key, ctx.paths.cache / "tiles", 20.0, ctx.google.referrer)
-    tiles = TileViews(tiles_client)
+    tiles = BrowserViews(ctx.capturer) if ctx.capturer else TileViews(tiles_client)
     explorer_slot, confirmer_slot = slots
     spec = ctx.spec
     cli = spec.dialect in CLI_DIALECTS
@@ -187,7 +195,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
                    request=spec.request)
     confirmer = LlmConfirmer(client, ctx.paths.reference_sign, ctx.paths.lookalikes, log, confirmer_slot)
     scanner = LlmScanner(client, ctx.paths.reference_sign, log, confirmer_slot)
-    base = {"stop_id": stop_id, "explorer": explorer_description(spec),
+    base = {"stop_id": stop_id, "explorer": {**explorer_description(spec), "images": ctx.images},
             "harness": ctx.harness, "started_at": started_at}
     session: Session | None = None
     try:
@@ -258,7 +266,11 @@ def make_session(ctx: ExploreContext, row: dict, shapes: dict, work: Path, sv: S
     def fetch(pano_id: str, heading: float, fov: float, pitch: float, width: int, height: int) -> bytes:
         return sv.get_image(pano_id, heading, View("agent", pitch=pitch, fov=fov, size=f"{width}x{height}"))
 
-    return Session(world, work, ctx.paths.cache / "streetview_images", ctx.metadata, fetch, confirmer, tiles,
+    if isinstance(tiles, BrowserViews):
+        fetch, image_cache = tiles.photo, ctx.paths.cache / "browser_images"
+    else:
+        image_cache = ctx.paths.cache / "streetview_images"
+    return Session(world, work, image_cache, ctx.metadata, fetch, confirmer, tiles,
                    {k: v for k, v in ctx.harness.items() if k != "git"}, aerial=aerial, scanner=scanner)
 
 
@@ -282,7 +294,7 @@ def _store(ctx: ExploreContext, base: dict, session: Session, ended: str, turns:
     photos = [{"idx": p["index"], "media": p["file"], "toward": p["toward"], "pano_id": p["pano_id"],
                "date": p["date"], "heading": p["heading"], "fov": p["fov"], "pitch": p["pitch"], "width": p["width"],
                "height": p["height"], "lat": p["lat"], "lon": p["lon"]} for p in record["photos"]]
-    billed = session.billed_requests()
+    billed = {"static": 0, "tiles": 0} if ctx.capturer else session.billed_requests()
     ctx.run.put_exploration({
         **base, "status": outcome.get("status", "not_found"), "reason": outcome.get("reason") or ended,
         "lat": outcome.get("lat"), "lon": outcome.get("lon"), "position_basis": outcome.get("position_basis"),

@@ -64,6 +64,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--local-usage", action="store_true",
                      help="count only this machine's Google requests against the caps, without asking Google "
                           "(default: read the project's real counts for the month from Cloud Monitoring)")
+    run.add_argument("--images", choices=["google", "browser"], default="google",
+                     help="where Street View images come from: Google's paid APIs, or the Maps website in Chrome "
+                          "through the capture extension (free; someone must keep that window visible)")
     run.add_argument("--allow-new-gtfs", action="store_true", help="accept a GTFS feed that changed since the run began")
     run.add_argument("--max-turns", type=int, default=None, metavar="N",
                      help="end each stop's search after N explorer turns (default 10)")
@@ -194,7 +197,7 @@ def cmd_run(args, paths: Paths) -> int:
     req = RunRequest(run_id=args.run_id, profile=load_profile(paths, args.profile), stops=select(args, paths),
                      phases=phases, chunk=args.chunk, force=tuple(args.force), caps=parse_caps(args.cap),
                      allow_new_gtfs=args.allow_new_gtfs, allow_mixed=args.allow_mixed, max_turns=args.max_turns,
-                     local_usage=args.local_usage)
+                     local_usage=args.local_usage, images=args.images)
     counts = run_pipeline(req, paths)
     print(json.dumps(counts, indent=1))
     return EXIT_OK

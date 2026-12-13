@@ -1,0 +1,107 @@
+import base64
+import io
+import json
+import threading
+
+import numpy as np
+import pytest
+from PIL import Image
+from websockets.sync.client import connect
+
+from cotral_maintenance.browser.compose import Shot
+from cotral_maintenance.browser.server import CaptureError, CaptureServer
+from cotral_maintenance.browser.views import BrowserViews
+from cotral_maintenance.render import render_view
+from tests.test_render import FakeTiles, geometry
+
+DPR = 0.5
+
+
+def png(image: Image.Image) -> str:
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+class FakeExtension:
+    def __init__(self, port: int, tiles: FakeTiles, answer=None) -> None:
+        self.tiles = tiles
+        self.answer = answer or self.render
+        self.requests: list[dict] = []
+        self.ready = threading.Event()
+        self.thread = threading.Thread(target=self.run, args=(port,), daemon=True)
+        self.thread.start()
+        assert self.ready.wait(5)
+
+    def render(self, request: dict) -> dict:
+        shot = Shot(request["heading"], request["pitch"], request["vfov"], request["viewport"]["width"],
+                    request["viewport"]["height"])
+        width, height = round(shot.width * DPR), round(shot.height * DPR)
+        image = render_view(self.tiles, self.tiles.geometry, shot.heading, shot.pitch, shot.hfov, width, height)
+        return {"type": "captured", "id": request["id"], "png_base64": png(image),
+                "image": {"width": width, "height": height},
+                "viewport": {**request["viewport"], "device_pixel_ratio": DPR},
+                "view": {k: request[k] for k in ("pano_id", "heading", "pitch", "vfov")},
+                "url": "", "capture_date": "ago 2025", "elapsed_ms": 10}
+
+    def run(self, port: int) -> None:
+        with connect(f"ws://127.0.0.1:{port}", max_size=None) as ws:
+            ws.send(json.dumps({"type": "hello", "version": 1, "extension": "fake"}))
+            self.ready.set()
+            for raw in ws:
+                request = json.loads(raw)
+                if request["type"] == "capture":
+                    self.requests.append(request)
+                    ws.send(json.dumps(self.answer(request)))
+
+
+@pytest.fixture
+def server():
+    with CaptureServer(port=0, connect_timeout_s=5, capture_timeout_s=5) as s:
+        yield s
+
+
+def test_browser_views_compose_the_view_the_tiles_would_give(server):
+    tiles = FakeTiles(geometry(heading=12.0))
+    extension = FakeExtension(server.port, tiles)
+    views = BrowserViews(server)
+
+    got = np.asarray(Image.open(io.BytesIO(views.photo("pano", 20.76, 110, 0, 640, 640))), dtype=float)
+    want = np.asarray(render_view(tiles, tiles.geometry, 20.76, 0, 110, 640, 640), dtype=float)
+
+    assert len(extension.requests) == 2
+    assert all(15 <= r["vfov"] <= 90 for r in extension.requests)
+    assert np.abs(got - want)[..., :2].mean() < 2.0
+    assert views.dates == {"pano": "ago 2025"}
+    assert views.fetched == 0
+
+
+def test_browser_views_count_tiles_like_the_tile_source_for_the_budget(server):
+    views = BrowserViews(server)
+
+    assert 1 <= len(views.tiles("pano", 344.87, 1.97, 10, 512, 512)) <= 4
+
+
+def test_a_view_other_than_the_requested_one_is_refused(server):
+    def wrong(request):
+        answer = FakeExtension.render(extension, request)
+        answer["view"]["heading"] = request["heading"] + 1
+        return answer
+
+    extension = FakeExtension(server.port, FakeTiles(geometry()), wrong)
+
+    with pytest.raises(CaptureError, match="the website showed"):
+        server.capture("pano", Shot(10, 0, 40, 800, 800))
+
+
+def test_extension_errors_are_raised(server):
+    FakeExtension(server.port, FakeTiles(geometry()),
+                  lambda r: {"type": "error", "id": r["id"], "code": "timeout", "message": "still grey"})
+
+    with pytest.raises(CaptureError, match="timeout: still grey"):
+        server.capture("pano", Shot(10, 0, 40, 800, 800))
+
+
+def test_capturing_without_an_extension_times_out():
+    with CaptureServer(port=0, connect_timeout_s=0.2) as server, pytest.raises(CaptureError, match="no capture"):
+        server.capture("pano", Shot(10, 0, 40, 800, 800))

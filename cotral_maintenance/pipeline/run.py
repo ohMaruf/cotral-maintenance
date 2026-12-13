@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..browser.server import CaptureServer
 from ..caches import UsageLedger, key_id, open_metadata_cache, this_month
 from ..errors import CotralMaintenanceError
 from ..fileutils import RawStore
@@ -43,6 +44,7 @@ class RunRequest:
     allow_mixed: bool = False
     max_turns: int | None = None
     local_usage: bool = False
+    images: str = "google"
 
 
 class MixedVersions(ValueError):
@@ -92,10 +94,11 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
     run = RunStore(paths.runs / req.run_id, create=True)
     counts: dict = {}
     status = "error"
+    ctx = None
     code = V.pipeline()
     seq = run.begin_invocation(host_info(), {"run_id": req.run_id, "profile": req.profile.name,
                                              "phases": list(req.phases), "chunk": req.chunk, "force": list(req.force),
-                                             "allow_mixed": req.allow_mixed, "max_turns": req.max_turns,
+                                             "allow_mixed": req.allow_mixed, "max_turns": req.max_turns, "images": req.images,
                                              "stops": None if req.stops is None else len(req.stops)}, code["git"],
                                {"package": code["package"]})
     servers = Servers(req.profile, paths, run.logs_dir)
@@ -139,8 +142,11 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
         if "explore" in req.phases:
             lookup_client = StreetViewClient(google.api_key, 20.0, google.referrer)
             metadata = open_metadata_cache(paths.cache, lookup_client.get_metadata)
+        capturer = CaptureServer() if metadata and req.images == "browser" else None
+        if capturer:
+            capturer.start()
         ctx = ExploreContext(run, paths, google, kid, req.profile.explorer, all_stops, osm, metadata, ledger,
-                             max_turns=req.max_turns) \
+                             max_turns=req.max_turns, capturer=capturer) \
             if metadata else None
         scorer = make_scorer(req.profile.scorer, paths) if "score" in req.phases else None
 
@@ -175,6 +181,8 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
         raise
     finally:
         servers.stop()
+        if ctx and ctx.capturer:
+            ctx.capturer.close()
         run.end_invocation(seq, status, counts)
         run.close()
 

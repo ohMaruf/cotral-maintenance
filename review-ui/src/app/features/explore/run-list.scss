@@ -109,3 +109,19 @@
   font-size: $text-xs;
   @include tabular;
 }
+
+.live-head {
+  margin: 0;
+  padding: $space-1 $space-3;
+  border-bottom: $border-width solid $color-border;
+  color: $color-warn;
+  font-size: $text-sm;
+  font-weight: $weight-medium;
+}
+
+.live-mark {
+  color: $color-warn;
+  font-size: $text-xs;
+  font-weight: $weight-medium;
+  text-transform: uppercase;
+}

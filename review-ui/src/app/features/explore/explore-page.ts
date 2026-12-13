@@ -8,6 +8,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
   viewChildren,
 } from '@angular/core';
 import { LucideChevronRight } from '@lucide/angular';
@@ -62,11 +63,20 @@ const CANDIDATE_LEGEND = [
 ];
 
 const FEATURES_KEY = 'explore.osmFeatures';
+const POLL_MS = 3000;
 
 @Component({
   selector: 'app-explore-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EventDetail, GeoMap, KindIconView, LucideChevronRight, RunHeader, RunList, StateMessage],
+  imports: [
+    EventDetail,
+    GeoMap,
+    KindIconView,
+    LucideChevronRight,
+    RunHeader,
+    RunList,
+    StateMessage,
+  ],
   templateUrl: './explore-page.html',
   styleUrl: './explore-page.scss',
 })
@@ -116,7 +126,12 @@ export class ExplorePage {
     const run = this.loadedRun();
     return run ? orderedEvents(run) : [];
   });
-  protected readonly current = computed(() => currentEvent(this.events(), parseSeq(this.event())));
+  protected readonly live = computed(() => this.loadedRun()?.live === true);
+  protected readonly following = computed(() => this.live() && parseSeq(this.event()) === null);
+  protected readonly current = computed(() =>
+    currentEvent(this.events(), parseSeq(this.event()), this.live()),
+  );
+  private readonly currentSeq = computed(() => this.current()?.seq);
   protected readonly position = computed(() => {
     const c = this.current();
     return c ? this.events().indexOf(c) + 1 : 0;
@@ -189,9 +204,35 @@ export class ExplorePage {
     });
 
     effect(() => {
-      const seq = this.current()?.seq;
-      const el = this.rowEls().find((r) => r.nativeElement.dataset['seq'] === String(seq));
+      const seq = this.currentSeq();
+      const el = untracked(() => this.rowEls()).find(
+        (r) => r.nativeElement.dataset['seq'] === String(seq),
+      );
       el?.nativeElement.scrollIntoView?.({ block: 'nearest' });
+    });
+
+    effect((onCleanup) => {
+      if (!this.polling()) return;
+      const timer = setInterval(() => this.refresh(), POLL_MS);
+      onCleanup(() => clearInterval(timer));
+    });
+  }
+
+  private readonly polling = computed(() => this.live() || this.allRuns().some((r) => r.live));
+
+  private refresh(): void {
+    this.runs.reload();
+    if (this.live() || this.allRuns().some((r) => r.live && r.run_id === this.runId())) {
+      this.run.reload();
+    }
+  }
+
+  protected follow(): void {
+    const id = this.runId();
+    if (!id) return;
+    void this.router.navigate(['/explore', id], {
+      queryParams: { event: null, ...this.harnessParam() },
+      replaceUrl: true,
     });
   }
 

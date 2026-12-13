@@ -43,6 +43,11 @@ function photoFacts(p: ExplorationPhoto, all: ExplorationPhoto[]): Fact[] {
   ];
 }
 
+export function imageLabel(url: string): string {
+  const name = decodeURIComponent(url.split('/').pop() ?? url).replace(/\.[a-z]+$/i, '');
+  return name.replace(/_/g, ' ');
+}
+
 @Component({
   selector: 'app-event-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -67,6 +72,10 @@ export class EventDetail {
       .photos.map((i) => photoByIndex(this.run(), i))
       .filter((p): p is ExplorationPhoto => p !== null)
       .map((photo) => ({ photo, facts: photoFacts(photo, this.run().photo_list) })),
+  );
+
+  protected readonly images = computed(() =>
+    this.event().images.map((url) => ({ url, label: imageLabel(url) })),
   );
 
   protected readonly candidate = computed<ExplorationCandidate | null>(() => {

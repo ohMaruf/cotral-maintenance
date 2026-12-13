@@ -30,6 +30,10 @@
       </section>
     }
 
+    @if (event().pending) {
+      <p class="muted pending" role="status">Running, no result yet.</p>
+    }
+
     @if (event().error; as error) {
       <section aria-label="Error">
         <h3 class="section-label danger">Error</h3>
@@ -68,6 +72,17 @@
           <p class="copyright">
             {{ p.photo.copyright ?? 'Street View imagery (copyright not provided)' }}
           </p>
+        </div>
+      </section>
+    }
+
+    @for (image of images(); track image.url) {
+      <section class="photo-block" [attr.aria-label]="image.label">
+        <a class="photo-btn" [href]="image.url" target="_blank" rel="noopener noreferrer">
+          <img [src]="image.url" [alt]="image.label" />
+        </a>
+        <div class="photo-meta">
+          <h3 class="section-label">{{ image.label }}</h3>
         </div>
       </section>
     }
@@ -123,13 +138,17 @@
 
   <section aria-label="Raw exchange">
     <details class="raw" (toggle)="toggle('request', $any($event.target).open)">
-      <summary class="disclosure"><svg lucideChevronRight size="14" aria-hidden="true"></svg>Raw request</summary>
+      <summary class="disclosure">
+        <svg lucideChevronRight size="14" aria-hidden="true"></svg>Raw request
+      </summary>
       @if (requestOpen()) {
         <pre class="json mono" tabindex="0">{{ requestJson() }}</pre>
       }
     </details>
     <details class="raw" (toggle)="toggle('response', $any($event.target).open)">
-      <summary class="disclosure"><svg lucideChevronRight size="14" aria-hidden="true"></svg>Raw response</summary>
+      <summary class="disclosure">
+        <svg lucideChevronRight size="14" aria-hidden="true"></svg>Raw response
+      </summary>
       @if (responseOpen()) {
         <pre class="json mono" tabindex="0">{{ responseJson() }}</pre>
       }

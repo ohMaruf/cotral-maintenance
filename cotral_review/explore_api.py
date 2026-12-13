@@ -1,4 +1,3 @@
-"""Routes of the explore page: exploration runs and their photos."""
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
@@ -6,19 +5,18 @@ from fastapi.responses import FileResponse
 from . import explore_schemas as schemas
 from .explore_state import Explore
 from .explorations import UnknownLayout, UnknownRun
+from .live import media_type
 
 router = APIRouter(prefix="/api/explorations")
 
 
 @router.get("")
 def list_explorations(state: Explore, harness: str | None = None) -> list[schemas.ExplorationSummary]:
-    """All explorations in the run's stop order; `?harness=0.11.1` keeps those of that harness version."""
     return state.explorations.list(harness)
 
 
 @router.get("/harness-versions")
 def list_harness_versions(state: Explore) -> list[schemas.HarnessVersion]:
-    """The harness versions present, newest first ("unversioned" last), with their run counts."""
     return state.explorations.harness_versions()
 
 
@@ -40,5 +38,12 @@ def get_exploration_photo(run_id: str, file: str, state: Explore) -> FileRespons
         raise HTTPException(404, f"unknown photo {file}") from error
     if path is None:
         raise HTTPException(404, f"unknown photo {file}")
-    # A photo's name is its hash: it never changes.
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/{run_id}/live/{file:path}", response_class=FileResponse, responses={200: {"content": {"image/*": {}}}})
+def get_live_image(run_id: str, file: str, state: Explore) -> FileResponse:
+    path = state.explorations.live_file(run_id, file)
+    if path is None:
+        raise HTTPException(404, f"unknown image {file}")
+    return FileResponse(path, media_type=media_type(path), headers={"Cache-Control": "no-cache"})

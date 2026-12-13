@@ -109,3 +109,13 @@
     overflow-wrap: anywhere;
   }
 }
+
+.live-mark {
+  flex: none;
+  padding: 0 $space-1;
+  border: $border-width solid $color-warn;
+  color: $color-warn;
+  font-size: $text-xs;
+  font-weight: $weight-medium;
+  text-transform: uppercase;
+}

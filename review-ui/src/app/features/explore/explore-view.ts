@@ -19,8 +19,9 @@ export function orderedEvents(run: Exploration): ExplorationEvent[] {
 export function currentEvent(
   events: ExplorationEvent[],
   seq: number | null,
+  following = false,
 ): ExplorationEvent | null {
-  return events.find((e) => e.seq === seq) ?? events[0] ?? null;
+  return events.find((e) => e.seq === seq) ?? (following ? events.at(-1) : events[0]) ?? null;
 }
 
 export type EventStep = 'prev' | 'next' | 'first' | 'last';
@@ -99,7 +100,7 @@ export interface RunGroup {
 
 export function groupRuns(runs: ExplorationSummary[]): RunGroup[] {
   const byVersion = new Map<string, ExplorationSummary[]>();
-  for (const run of runs) {
+  for (const run of runs.filter((r) => !r.live)) {
     const list = byVersion.get(run.harness.version) ?? [];
     list.push(run);
     byVersion.set(run.harness.version, list);
@@ -117,7 +118,10 @@ export function visibleRuns(
   runs: ExplorationSummary[],
   harness: string | null,
 ): ExplorationSummary[] {
-  return groupRuns(runs)
-    .filter((g) => harness === null || g.version === harness)
-    .flatMap((g) => g.runs);
+  return [
+    ...runs.filter((r) => r.live),
+    ...groupRuns(runs)
+      .filter((g) => harness === null || g.version === harness)
+      .flatMap((g) => g.runs),
+  ];
 }

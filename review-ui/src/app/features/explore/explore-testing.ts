@@ -44,6 +44,8 @@ export function event(seq: number, overrides: Partial<ExplorationEvent> = {}): E
     photos_used: 0,
     budget_used: 0,
     raw: { request: { text: `q${seq}` }, response: `a${seq}` },
+    images: [],
+    pending: false,
     ...overrides,
   };
 }
@@ -124,6 +126,7 @@ export function summary(
     err_found_m: 6.5,
     started_at: '2026-11-07T08:00:00+00:00',
     finished_at: '2026-11-07T08:02:30+00:00',
+    live: false,
     ...overrides,
   };
 }

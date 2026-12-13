@@ -1,17 +1,19 @@
-"""Explorations of the run: one per stop, read from the run store on every request (never cached)."""
 
 import json
 import logging
+from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from cotral_maintenance.geo import distance_m
-from cotral_maintenance.runstore import RunStore
+from cotral_maintenance.runstore import RunStore, RunStoreError
 
 from .explore_schemas import (
     AlongLimits, Exploration, ExplorationCandidate, ExplorationEvent, ExplorationPhoto, ExplorationSummary,
     Harness, HarnessVersion, Position, PositionKind, RawExchange, UNVERSIONED,
 )
+from .live import LiveWork
 from .media import COPYRIGHT, photo_file
 from .osm_lookup import OsmLookup
 from .positions import Coords, PositionIndex
@@ -23,7 +25,6 @@ LABELS: dict[PositionKind, str] = {
     "gtfs": "GTFS", "places": "Places", "verified": "Verified", "estimate": "Submitted position",
 }
 
-# One parse of the (large) record per stop: its budget, photo cap and first start, and the tool calls it holds.
 SUMMARY_SQL = """
     SELECT e.stop_id, s.name, s.gtfs_lat, s.gtfs_lon, e.status, e.reason, e.lat, e.lon, e.scan_date, e.explorer,
            e.harness, e.billed_static, e.billed_tiles, e.turns, e.seconds, e.started_at, e.finished_at,
@@ -43,7 +44,6 @@ class UnknownLayout(Exception):
 
 
 def version_order(version: str) -> tuple[int, tuple[int, ...], str]:
-    """Sort key, ascending = oldest first: numeric by dotted part, "unversioned" and unparseable lowest."""
     try:
         return 1, tuple(int(part) for part in version.split(".")), version
     except ValueError:
@@ -52,6 +52,10 @@ def version_order(version: str) -> tuple[int, tuple[int, ...], str]:
 
 def photo_url(stop_id: str, file: str) -> str:
     return f"/api/explorations/{stop_id}/photos/{file}"
+
+
+def live_url(stop_id: str, file: str) -> str:
+    return f"/api/explorations/{stop_id}/live/{file}"
 
 
 def first_line(text: str) -> str:
@@ -77,9 +81,9 @@ def _positions(gtfs: Coords, places: Coords | None, verified: Coords | None, fou
     ]
 
 
-def _photo(stop_id: str, p: Record, opening: list[str]) -> ExplorationPhoto:
+def _photo(url: str, p: Record, opening: list[str]) -> ExplorationPhoto:
     return ExplorationPhoto(
-        index=p["index"], url=photo_url(stop_id, f"{p['file']}.jpg"), pano_id=p["pano_id"],
+        index=p["index"], url=url, pano_id=p["pano_id"],
         lat=p["lat"], lon=p["lon"], date=p.get("date"), heading=p["heading"], fov=p["fov"], pitch=p["pitch"],
         along_m=p["along"], right_m=p["offset"], toward=p["toward"], opening=p["file"] in opening,
         copyright=COPYRIGHT, billed=p.get("billed"), width=p.get("width"), height=p.get("height"),
@@ -97,20 +101,46 @@ def _candidate(c: Record) -> ExplorationCandidate:
     )
 
 
-def _events(recorded: list[Record], lines: list[Record], by_file: dict[str, int]) -> list[ExplorationEvent]:
-    """The record's tool calls in order, each model turn's reasoning and text placed before its calls."""
+def _call_name(call: Any) -> str | None:
+    if not isinstance(call, dict):
+        return None
+    name = call.get("name") or (call.get("function") or {}).get("name")
+    return name if isinstance(name, str) else None
+
+
+def _call_arguments(call: Any) -> Any:
+    arguments = call.get("arguments") if "arguments" in call else (call.get("function") or {}).get("arguments")
+    try:
+        return json.loads(arguments) if isinstance(arguments, str) else arguments
+    except ValueError:
+        return arguments
+
+
+def _pending_calls(lines: list[Record], recorded_after: int) -> list[Any]:
+    turns = [line for line in lines if "tool" not in line and "turn" in line]
+    if not turns:
+        return []
+    last = turns[-1]
+    done = sum(1 for line in lines if "tool" in line and line.get("turn") == last["turn"])
+    calls = [c for c in last.get("tool_calls") or [] if _call_name(c)]
+    return calls[done + recorded_after:]
+
+
+def _events(recorded: list[Record], lines: list[Record], by_file: dict[str, int],
+            image_url: Callable[[str], str] | None = None, live: bool = False) -> list[ExplorationEvent]:
     events: list[ExplorationEvent] = []
     used = budget_used = 0
 
     def add(kind: str, summary: str, error: str | None, files: list[str], photos_used: int | None,
-            request: Any, response: Any, spent: int | None = None) -> None:
+            request: Any, response: Any, spent: int | None = None, pending: bool = False) -> None:
         nonlocal used, budget_used
         used = max(used, photos_used or 0)
         budget_used = max(budget_used, spent or 0)
         events.append(ExplorationEvent(
             seq=len(events) + 1, kind=kind, summary=summary, error=error,
             photos=[by_file[f] for f in files if f in by_file], photos_used=used, budget_used=budget_used,
-            raw=RawExchange(request=request, response=response)))
+            raw=RawExchange(request=request, response=response), pending=pending,
+            images=[image_url(f) for f in files if f not in by_file] if image_url else []))
 
     def add_recorded(e: Record) -> None:
         error, result = e.get("error"), e.get("result")
@@ -129,9 +159,14 @@ def _events(recorded: list[Record], lines: list[Record], by_file: dict[str, int]
             text = line.get(key)
             if isinstance(text, str) and text.strip():
                 add("thought", text.strip(), None, [], None, None, text.strip())
-    while upcoming is not None:  # not matched to a transcript line (or no transcript)
+    leftover = 0
+    while upcoming is not None:
         add_recorded(upcoming)
         upcoming = next(pending, None)
+        leftover += 1
+    if live:
+        for call in _pending_calls(lines, leftover):
+            add(_call_name(call) or "", "running…", None, [], None, _call_arguments(call), None, pending=True)
     return events
 
 
@@ -148,11 +183,20 @@ def _transcript(text: str | None) -> list[Record]:
 
 
 def _report(lines: list[Record]) -> str | None:
-    """The text of the last model turn, when it made no tool call: the explorer's closing words."""
     turns = [line for line in lines if "tool" not in line and "turn" in line and "finish" in line]
     last = turns[-1] if turns else {}
     content = last.get("content")
     return content.strip() if isinstance(content, str) and content.strip() and not last.get("tool_calls") else None
+
+
+def _seconds_since(started_at: str) -> float:
+    try:
+        started = datetime.fromisoformat(started_at)
+    except ValueError:
+        return 0.0
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return max(0.0, (datetime.now(timezone.utc) - started).total_seconds())
 
 
 class ExplorationRepository:
@@ -160,37 +204,97 @@ class ExplorationRepository:
         self.run = run
         self.positions = positions
         self.osm = osm
+        self.live = LiveWork(run.root)
 
     def list(self, harness: str | None = None) -> list[ExplorationSummary]:
-        """Summaries in the run's stop order (only those of the harness version, if given)."""
+        live = self._live_summaries()
+        taken = {s.stop_id for s in live}
+        return live + [s for s in self._finished(harness) if s.stop_id not in taken]
+
+    def _finished(self, harness: str | None = None) -> list[ExplorationSummary]:
         summaries = [self._summary(r) for r in self.run.query(SUMMARY_SQL.format(where=""))]
         return [s for s in summaries if harness is None or s.harness.version == harness]
 
+    def _live_summaries(self) -> list[ExplorationSummary]:
+        summaries = []
+        for stop_id in self.live.stop_ids():
+            record = self.live.record(stop_id)
+            if record is None:
+                continue
+            try:
+                summaries.append(self._live_summary(stop_id, record, self.live.lines(stop_id)))
+            except (KeyError, TypeError, ValueError, IndexError, AttributeError, RunStoreError):
+                logger.warning("live exploration of %s does not match its layout", stop_id, exc_info=True)
+        return sorted(summaries, key=lambda s: s.started_at, reverse=True)
+
     def harness_versions(self) -> list[HarnessVersion]:
-        """The harness versions present with their counts, newest first, "unversioned" last."""
         counts: dict[str, int] = {}
-        for summary in self.list():
+        for summary in self._finished():
             counts[summary.harness.version] = counts.get(summary.harness.version, 0) + 1
         return [HarnessVersion(version=v, runs=counts[v]) for v in sorted(counts, key=version_order, reverse=True)]
 
     def get(self, stop_id: str) -> Exploration:
-        """Raises UnknownRun, or UnknownLayout when the record does not match its layout."""
+        live = self.live.record(stop_id)
+        if live is not None:
+            try:
+                lines = self.live.lines(stop_id)
+                return self._detail(self._live_summary(stop_id, live, lines), live, lines, None, live=True)
+            except (KeyError, TypeError, ValueError, IndexError, AttributeError, RunStoreError) as error:
+                raise UnknownLayout(f"the live record of {stop_id} does not match its layout: {error!r}") from error
         rows = self.run.query(SUMMARY_SQL.format(where="WHERE e.stop_id = ?"), (stop_id,))
         row = self.run.exploration(stop_id)
         if not rows or row is None:
             raise UnknownRun(stop_id)
         try:
-            return self._detail(self._summary(rows[0]), row)
+            lines = _transcript(next(iter(self.run.query(
+                "SELECT lines FROM transcripts WHERE stop_id = ?", (stop_id,))), {"lines": None})["lines"])
+            found = (row["lat"], row["lon"]) if row["lat"] is not None else None
+            return self._detail(self._summary(rows[0]), row["record"], lines, found)
         except (KeyError, TypeError, ValueError, IndexError) as error:
             raise UnknownLayout(f"the record of {stop_id} does not match its layout: {error!r}") from error
 
     def photo_path(self, stop_id: str, file: str) -> Path | None:
-        """The media file of a photo of that stop, or None unless the stop has the photo and the file exists."""
         row = self.run.exploration(stop_id)
         if row is None:
             raise UnknownRun(stop_id)
         taken = {r["media"] for r in self.run.query("SELECT media FROM photos WHERE stop_id = ?", (stop_id,))}
         return photo_file(self.run, taken | set(row["stop_photos"]), file)
+
+    def live_file(self, stop_id: str, file: str) -> Path | None:
+        return self.live.file(stop_id, file)
+
+    def _live_summary(self, stop_id: str, record: Record, lines: list[Record]) -> ExplorationSummary:
+        stop_record = record.get("stop") or {}
+        name = stop_record.get("name") or self.run.stop(stop_id)["name"]
+        budget = record.get("budget") if isinstance(record.get("budget"), dict) else {}
+        used = budget.get("used") or {}
+        billed = used.get("billed")
+        starts = record.get("starts") or []
+        start_kind = starts[0].get("kind") if starts else None
+        if start_kind is None:
+            start_kind = (self.run.start(stop_id) or {}).get("source")
+        started_at = record.get("started_at") or ""
+        gtfs = self._gtfs(stop_id, record)
+        verified = self.positions.verified.get(stop_id)
+        return ExplorationSummary(
+            run_id=stop_id, stop_id=stop_id, name=name, outcome="exploring", outcome_reason=None, model=None,
+            turns=sum(1 for line in lines if "turn" in line and "tool" not in line), seconds=_seconds_since(started_at),
+            scan_date=None, photos=len(record.get("photos") or []), max_photos=record.get("max_photos") or 0,
+            budget_unit="images", budget_used=used.get("images", 0), budget_max=budget.get("images", 0),
+            zooms_used=used.get("zooms", 0), confirms_used=used.get("confirms", 0),
+            billed_used=billed if isinstance(billed, int) else None, stop_photos_used=used.get("stop_photos", 0),
+            harness=_harness(record.get("harness") or {}, {}), billed_static=0, billed_tiles=0,
+            tiles_used=used.get("tiles") if "tiles" in budget else None, tiles_max=budget.get("tiles"),
+            start_kind=start_kind, events=len(record.get("events") or []),
+            err_gtfs_m=distance_m(*gtfs, *verified) if verified else None, err_found_m=None,
+            started_at=started_at, finished_at=record.get("saved_at") or started_at, live=True)
+
+    def _gtfs(self, stop_id: str, record: Record) -> Coords:
+        stop = record.get("stop") or {}
+        if "lat" in stop and "lon" in stop:
+            return stop["lat"], stop["lon"]
+        row = self.run.stop(stop_id)
+        return row["gtfs_lat"], row["gtfs_lon"]
 
     def _summary(self, r) -> ExplorationSummary:
         budget, max_photos, start_kind = json.loads(r["extras"])
@@ -215,28 +319,29 @@ class ExplorationRepository:
             err_found_m=distance_m(*found, *verified) if verified and found else None,
             started_at=r["started_at"], finished_at=r["finished_at"])
 
-    def _detail(self, summary: ExplorationSummary, row: Record) -> Exploration:
-        stop_id, record = summary.stop_id, row["record"]
+    def _detail(self, summary: ExplorationSummary, record: Record, lines: list[Record], found: Coords | None,
+                live: bool = False) -> Exploration:
+        stop_id = summary.stop_id
         outcome = record.get("outcome") or {}
-        stop = self.run.stop(stop_id)
-        gtfs: Coords = (stop["gtfs_lat"], stop["gtfs_lon"])
+        gtfs = self._gtfs(stop_id, record)
         start = self.run.start(stop_id) or {}
         places = (start["lat"], start["lon"]) if start.get("source") == "places" else None
-        found = (row["lat"], row["lon"]) if row["lat"] is not None else None
         photo_records = record.get("photos") or []
         opening = next((e.get("photos") or [] for e in record.get("events") or [] if e.get("tool") == "begin"), [])
         by_file = {p["file"]: p["index"] for p in photo_records}
-        lines = _transcript(next(iter(self.run.query(
-            "SELECT lines FROM transcripts WHERE stop_id = ?", (stop_id,))), {"lines": None})["lines"])
-        events = _events(record.get("events") or [], lines, by_file)
+        events = (_events(record.get("events") or [], lines, by_file, lambda f: live_url(stop_id, f), live=True)
+                  if live else _events(record.get("events") or [], lines, by_file))
         limits = record.get("limits") or [0.0, 0.0]
+        photo_list = [
+            _photo(live_url(stop_id, p["file"]) if live else photo_url(stop_id, f"{p['file']}.jpg"), p, opening)
+            for p in photo_records]
         return Exploration(
             **summary.model_dump(),
             positions=_positions(gtfs, places, self.positions.verified.get(stop_id), found),
             osm_features=self.osm.near(*gtfs), limits=AlongLimits(along_from=limits[0], along_to=limits[1]),
             path=[(lat, lon) for lat, lon in record.get("path") or []],
             candidates=[_candidate(c) for c in record.get("candidates") or []], report=_report(lines),
-            photo_list=[_photo(stop_id, p, opening) for p in photo_records], event_list=events, transcript=lines,
+            photo_list=photo_list, event_list=events, transcript=lines,
             stop_photos=[by_file[f] for f in outcome.get("stop_photos") or [] if f in by_file],
             close_up=by_file.get(outcome.get("close_up")),
         )

@@ -1,4 +1,3 @@
-"""Pydantic models of the explore and shape-check endpoints; see docs/explore-api.md."""
 
 from typing import Any, Literal
 
@@ -23,9 +22,8 @@ StartKind = Literal["osm_ref", "osm_nearest", "places", "gtfs"]
 
 
 class Harness(BaseModel):
-    """The explorer harness that produced a run (`record.harness`); see docs/explore-harness-versions.md."""
 
-    version: str  # "0.6.0"; "unversioned" for runs recorded before versioning
+    version: str
     git_commit: str | None = None
     git_dirty: bool | None = None
     prompt_sha256: str | None = None
@@ -42,7 +40,7 @@ class ExplorationSummary(BaseModel):
     run_id: str
     stop_id: str
     name: str
-    outcome: str  # the exploration's status: found, not_found, no_imagery, error; unknown ones are passed through
+    outcome: str
     outcome_reason: str | None
     model: str | None
     turns: int
@@ -50,24 +48,25 @@ class ExplorationSummary(BaseModel):
     scan_date: str | None
     photos: int
     max_photos: int
-    budget_unit: BudgetUnit  # what the budget counts: images (the only unit the pipeline writes)
+    budget_unit: BudgetUnit
     budget_used: int
     budget_max: int
-    zooms_used: int  # 0 for runs without a zoom budget
+    zooms_used: int
     confirms_used: int
-    billed_used: int | None = None  # Street View images actually fetched (cache hits are free); None without a search
-    stop_photos_used: int = 0  # photos the harness took of the found stop
+    billed_used: int | None = None
+    stop_photos_used: int = 0
     harness: Harness
-    billed_static: int  # requests actually sent to Google (cache hits excluded)
+    billed_static: int
     billed_tiles: int
-    tiles_used: int | None = None  # tiles paid for, of tiles_max; None without a search
+    tiles_used: int | None = None
     tiles_max: int | None = None
-    start_kind: str | None = None  # StartKind of the start position (`record.starts[0].kind`); unknown kinds pass through
-    events: int  # tool calls of the run (`Exploration.event_list` also holds the model's thoughts)
+    start_kind: str | None = None
+    events: int
     err_gtfs_m: float | None
     err_found_m: float | None
     started_at: str
     finished_at: str
+    live: bool = False
 
 
 class ExplorationPhoto(BaseModel):
@@ -82,16 +81,16 @@ class ExplorationPhoto(BaseModel):
     pitch: float
     along_m: float
     right_m: float
-    toward: str  # aimed, sweep_ahead, sweep_behind, zoom, look_from, stop_photo, ...; unknown values pass through
+    toward: str
     opening: bool
     copyright: str | None
-    width: int | None = None  # pixels; None for runs that did not record them
+    width: int | None = None
     height: int | None = None
-    shot: int = 0  # the sweep a sweep photo belongs to; 0 for zooms, confirmations and old runs
-    parent: int | None = None  # the photo index a zoom was taken from
-    source: Literal["static", "tiles"] = "static"  # the Street View Static API, or Map Tiles
-    tiles: int = 0  # tiles paid for this view
-    billed: bool | None = None  # fetched (billed) from Google rather than from the cache; None when not recorded
+    shot: int = 0
+    parent: int | None = None
+    source: Literal["static", "tiles"] = "static"
+    tiles: int = 0
+    billed: bool | None = None
 
 
 class RawExchange(BaseModel):
@@ -101,13 +100,15 @@ class RawExchange(BaseModel):
 
 class ExplorationEvent(BaseModel):
     seq: int
-    kind: str  # thought, a tool name, tool_error; unknown kinds are rendered generically
+    kind: str
     summary: str
     error: str | None
     photos: list[int]
     photos_used: int
-    budget_used: int  # in the run's budget_unit, this event included
+    budget_used: int
     raw: RawExchange
+    images: list[str] = []
+    pending: bool = False
 
 
 class ExplorationCandidate(BaseModel):
@@ -121,8 +122,8 @@ class ExplorationCandidate(BaseModel):
     evidence: str | None
     basis: str
     checklist: dict[str, str]
-    confirmer_note: str = ""  # what the independent confirmer said the object is; "" when none
-    confirm_photo: int | None = None  # ExplorationPhoto.index of the confirmation photo
+    confirmer_note: str = ""
+    confirm_photo: int | None = None
 
 
 class AlongLimits(BaseModel):
@@ -131,7 +132,6 @@ class AlongLimits(BaseModel):
 
 
 class OsmFeature(BaseModel):
-    """A stop-like OSM object near a stop (the local OSM store); `kind` may be a value not known yet."""
 
     id: str
     kind: str
@@ -144,16 +144,16 @@ class OsmFeature(BaseModel):
 
 class Exploration(ExplorationSummary):
     positions: list[Position]
-    osm_features: list[OsmFeature]  # within 200 m of the GTFS position
+    osm_features: list[OsmFeature]
     limits: AlongLimits
     path: list[LatLon]
     candidates: list[ExplorationCandidate]
     report: str | None
     photo_list: list[ExplorationPhoto]
     event_list: list[ExplorationEvent]
-    transcript: list[Any]  # `transcripts.lines`, parsed: the explorer's conversation, raw
-    stop_photos: list[int] = []  # ExplorationPhoto.index of the harness's photos of the found stop; [] if not found
-    close_up: int | None = None  # ExplorationPhoto.index of the confirming zoom of a found run
+    transcript: list[Any]
+    stop_photos: list[int] = []
+    close_up: int | None = None
 
 
 class ShapeArrow(BaseModel):
@@ -188,7 +188,7 @@ class ShapeStop(BaseModel):
     id: str
     name: str
     offset_m: float
-    flags: list[str] = Field(min_length=1)  # ShapeFlag; unknown flags are passed through
+    flags: list[str] = Field(min_length=1)
     has_sign: str
     comments: str
     gtfs: LatLon

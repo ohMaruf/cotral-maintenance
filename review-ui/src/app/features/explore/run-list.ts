@@ -35,6 +35,12 @@ export class RunList {
 
   private readonly collapsed = signal<ReadonlySet<string>>(new Set());
 
+  protected readonly live = computed(() =>
+    this.runs()
+      .filter((r) => r.live)
+      .map((r) => toItem(r)),
+  );
+
   protected readonly groups = computed(() =>
     groupRuns(this.runs()).map((g) => {
       const defaultModel = commonModel(g.runs);
@@ -45,17 +51,7 @@ export class RunList {
         found: g.found,
         count: g.runs.length,
         open: !this.collapsed().has(g.version),
-        items: g.runs.map((run): Item => ({
-          run,
-          outcome: outcomeInfo(run.outcome),
-          icon: outcomeIcon(run.outcome),
-          budget: budgetLabel(run.budget_used, run.budget_max, run.budget_unit),
-          errors:
-            run.err_gtfs_m === null && run.err_found_m === null
-              ? ''
-              : `${formatMeters(run.err_gtfs_m)} → ${formatMeters(run.err_found_m)}`,
-          model: run.model && run.model !== defaultModel ? run.model : null,
-        })),
+        items: g.runs.map((run) => toItem(run, defaultModel)),
       };
     }),
   );
@@ -69,6 +65,20 @@ export class RunList {
       return next;
     });
   }
+}
+
+function toItem(run: ExplorationSummary, defaultModel: string | null = null): Item {
+  return {
+    run,
+    outcome: outcomeInfo(run.outcome),
+    icon: outcomeIcon(run.outcome),
+    budget: budgetLabel(run.budget_used, run.budget_max, run.budget_unit),
+    errors:
+      run.err_gtfs_m === null && run.err_found_m === null
+        ? ''
+        : `${formatMeters(run.err_gtfs_m)} → ${formatMeters(run.err_found_m)}`,
+    model: run.model && run.model !== defaultModel ? run.model : null,
+  };
 }
 
 function commonModel(runs: ExplorationSummary[]): string | null {

@@ -13,6 +13,7 @@ const OUTCOMES: Record<string, { label: string; tone: OutcomeTone }> = {
   not_found: { label: 'Not found', tone: 'warn' },
   no_imagery: { label: 'No imagery', tone: 'bad' },
   error: { label: 'Error', tone: 'bad' },
+  exploring: { label: 'Exploring', tone: 'warn' },
 };
 
 export function outcomeIcon(outcome: string): 'found' | 'missing' | 'none' | 'alert' | null {

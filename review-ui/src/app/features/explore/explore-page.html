@@ -82,7 +82,9 @@
               </label>
             </div>
             <details class="legend">
-              <summary class="disclosure"><svg lucideChevronRight size="14" aria-hidden="true"></svg>Legend</summary>
+              <summary class="disclosure">
+                <svg lucideChevronRight size="14" aria-hidden="true"></svg>Legend
+              </summary>
               <ul aria-label="Map legend">
                 @for (l of legend; track l.kind) {
                   <li>
@@ -172,6 +174,9 @@
         <nav class="timeline" aria-label="Events in order">
           <h2 class="tl-title section-label">
             Events <span class="mono">{{ position() }} / {{ events().length }}</span>
+            @if (live() && !following()) {
+              <button type="button" class="follow" (click)="follow()">Follow latest</button>
+            }
           </h2>
           <ol>
             @for (row of rows(); track row.event.seq) {
@@ -213,7 +218,9 @@
             }
           </ol>
           <details class="keys">
-            <summary class="disclosure"><svg lucideChevronRight size="14" aria-hidden="true"></svg>Keys</summary>
+            <summary class="disclosure">
+              <svg lucideChevronRight size="14" aria-hidden="true"></svg>Keys
+            </summary>
             <p class="hint">
               <kbd>←</kbd> <kbd>→</kbd> previous / next event, <kbd>Home</kbd> <kbd>End</kbd> first
               / last, <kbd>,</kbd> <kbd>.</kbd> previous / next photo, <kbd>[</kbd> <kbd>]</kbd>

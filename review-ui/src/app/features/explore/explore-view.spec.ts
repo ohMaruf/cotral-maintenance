@@ -112,3 +112,23 @@ describe('harness grouping', () => {
     expect(visibleRuns(runs, '9.9')).toEqual([]);
   });
 });
+
+describe('live runs', () => {
+  const live = summary('l1', { live: true, outcome: 'exploring', harness: harness('0.9.0') });
+  const runs = [summary('a', { harness: harness('0.6.0') }), live];
+
+  it('keeps live runs out of the harness groups', () => {
+    expect(groupRuns(runs).map((g) => [g.version, g.runs.length])).toEqual([['0.6.0', 1]]);
+  });
+
+  it('lists live runs first whatever the harness filter', () => {
+    expect(visibleRuns(runs, '0.6.0').map((r) => r.run_id)).toEqual(['l1', 'a']);
+    expect(visibleRuns(runs, null).map((r) => r.run_id)).toEqual(['l1', 'a']);
+  });
+
+  it('opens a followed run on its latest event unless an event is asked for', () => {
+    expect(currentEvent(events, null, true)?.seq).toBe(events.at(-1)?.seq);
+    expect(currentEvent(events, 2, true)?.seq).toBe(2);
+    expect(currentEvent(events, null)?.seq).toBe(events[0].seq);
+  });
+});

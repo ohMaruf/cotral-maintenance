@@ -359,3 +359,16 @@
     border-right: 0;
   }
 }
+
+.follow {
+  border: 0;
+  background: transparent;
+  color: $color-accent;
+  font: inherit;
+  font-size: $text-xs;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}

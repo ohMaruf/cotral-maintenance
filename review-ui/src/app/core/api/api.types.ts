@@ -234,6 +234,8 @@ export interface ExplorationSummary {
   err_found_m: number | null;
   started_at: string;
   finished_at: string;
+
+  live: boolean;
 }
 
 export interface ExplorationPhoto {
@@ -306,6 +308,10 @@ export interface ExplorationEvent {
   budget_used: number;
 
   raw: { request: unknown; response: unknown };
+
+  images: string[];
+
+  pending: boolean;
 }
 
 export interface ExplorationCandidate {

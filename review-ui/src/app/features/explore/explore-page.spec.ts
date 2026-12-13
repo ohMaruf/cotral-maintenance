@@ -742,6 +742,90 @@ describe('ExplorePage', () => {
     expect(q('app-run-list')).not.toBeNull();
   });
 
+  describe('live exploration', () => {
+    const liveRun = () =>
+      exploration('f1', {
+        live: true,
+        outcome: 'exploring',
+        event_list: [
+          event(1, { kind: 'begin', photos: [1] }),
+          event(2, {
+            kind: 'show_map',
+            images: ['/api/explorations/f1/live/maps/map_002.png'],
+          }),
+          event(3, { kind: 'sweep', pending: true, summary: 'running…' }),
+        ],
+      });
+    const liveRuns = [summary('f1', { live: true, outcome: 'exploring' }), summary('f2')];
+
+    async function poll(ms = 3000): Promise<void> {
+      await vi.advanceTimersByTimeAsync(ms);
+      TestBed.tick();
+      await new Promise((r) => setTimeout(r));
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('lists live runs first with a live marker, apart from the harness groups', async () => {
+      await open({ runId: 'f1', run: liveRun(), runs: liveRuns });
+      const items = qa('app-run-list .run');
+      expect(items[0].textContent).toContain('Live');
+      expect(items[0].textContent).toContain('f1');
+      expect(qa('app-run-list .group-head')).toHaveLength(1);
+      expect(q('app-run-header .live-mark')).not.toBeNull();
+    });
+
+    it('follows the latest event, shows its images and pending call', async () => {
+      await open({ runId: 'f1', run: liveRun(), runs: liveRuns });
+      expect(currentSeq()).toBe('3');
+      expect(q('.detail')!.textContent).toContain('Running');
+      fixture.componentRef.setInput('event', '2');
+      await settle();
+      const img = q('.detail img') as HTMLImageElement;
+      expect(img.getAttribute('src')).toBe('/api/explorations/f1/live/maps/map_002.png');
+      expect(img.alt).toBe('map 002');
+    });
+
+    it('reloads the run and the list every 3 s and appends the new events', async () => {
+      await open({ runId: 'f1', run: liveRun(), runs: liveRuns, event: '1' });
+      expect(steps()).toHaveLength(3);
+      TestBed.tick();
+      await poll();
+      http.expectOne('/api/explorations').flush(liveRuns);
+      const next = liveRun();
+      next.event_list.push(event(4, { kind: 'look' }));
+      http.expectOne('/api/explorations/f1').flush(next);
+      await settle();
+      expect(steps()).toHaveLength(4);
+      expect(currentSeq()).toBe('1');
+    });
+
+    it('stops polling and shows the finished version once the run is not live', async () => {
+      await open({ runId: 'f1', run: liveRun(), runs: liveRuns });
+      TestBed.tick();
+      await poll();
+      http.expectOne('/api/explorations').flush(runs);
+      http.expectOne('/api/explorations/f1').flush(exploration('f1'));
+      await settle();
+      expect(q('app-run-header .live-mark')).toBeNull();
+      await poll(9000);
+      http.expectNone('/api/explorations');
+      http.expectNone('/api/explorations/f1');
+    });
+
+    it('does not poll without live runs', async () => {
+      await open({ runId: 'f1' });
+      await poll(9000);
+      http.expectNone('/api/explorations');
+    });
+  });
+
   it('shows an empty state without runs', async () => {
     await open({ runs: [] });
     expect(el.textContent).toContain('No exploration runs yet');

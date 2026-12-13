@@ -43,6 +43,14 @@ concurrency = 2
 server = { kind = "none" }
 
 
+[profiles.claude-sonnet]
+description = "Claude Code subscription: Sonnet explores, confirms and scans; Imajev-4B MLX scorer on the Mac"
+inherit = "claude-haiku"
+
+[profiles.claude-sonnet.explorer]
+model = "sonnet"
+
+
 [profiles.gemini-hydrogen]
 description = "Antigravity CLI subscription: Gemini 4 Hydrogen (low) explores, confirms and scans; Imajev-4B MLX scorer on the Mac"
 inherit = "claude-haiku"

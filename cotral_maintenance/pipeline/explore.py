@@ -203,6 +203,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
     base = {"stop_id": stop_id, "explorer": {**explorer_description(spec), "images": ctx.images},
             "harness": ctx.harness, "started_at": started_at}
     session: Session | None = None
+    stored = False
     try:
         made = make_session(ctx, row, shapes, work, sv, tiles, confirmer, scanner)
         if isinstance(made, tuple):
@@ -227,6 +228,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
             return "server_down"
         session.finish(f"the explorer ended: {ended}")
         _store(ctx, base, session, ended, turns, t0, transcript, work)
+        stored = True
         return session.outcome["status"]
     finally:
         if session is not None:
@@ -235,7 +237,13 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
         tiles_client.close()
         if cli:
             client.close()
-        shutil.rmtree(work, ignore_errors=True)
+        if stored or session is None:
+            shutil.rmtree(work, ignore_errors=True)
+        else:
+            kept = ctx.run.root / "interrupted" / f"{stop_id}-{started_at[:19].replace(':', '')}"
+            kept.parent.mkdir(exist_ok=True)
+            shutil.move(work, kept)
+            logger.warning("%s: not stored; its photos and transcript are kept in %s", stop_id, kept)
 
 
 def make_session(ctx: ExploreContext, row: dict, shapes: dict, work: Path, sv: StreetViewClient, tiles: TileViews,

@@ -189,9 +189,12 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
         progress_line(stop_id, entry)
 
     started_at, t0 = utc_now(), time.monotonic()
-    sv = StreetViewClient(ctx.google.api_key, 20.0, ctx.google.referrer)
-    tiles_client = MapTilesClient(ctx.google.api_key, ctx.paths.cache / "tiles", 20.0, ctx.google.referrer)
-    tiles = BrowserViews(ctx.capturer) if ctx.capturer else TileViews(tiles_client)
+    if ctx.capturer:
+        sv, tiles_client, tiles = None, None, BrowserViews(ctx.capturer)
+    else:
+        sv = StreetViewClient(ctx.google.api_key, 20.0, ctx.google.referrer)
+        tiles_client = MapTilesClient(ctx.google.api_key, ctx.paths.cache / "tiles", 20.0, ctx.google.referrer)
+        tiles = TileViews(tiles_client)
     explorer_slot, confirmer_slot = slots
     spec = ctx.spec
     cli = spec.dialect in CLI_DIALECTS
@@ -233,8 +236,9 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
     finally:
         if session is not None:
             billed.update(session.billed_requests())
-        sv.close()
-        tiles_client.close()
+        if sv is not None:
+            sv.close()
+            tiles_client.close()
         if cli:
             client.close()
         if stored or session is None:
@@ -246,7 +250,8 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
             logger.warning("%s: not stored; its photos and transcript are kept in %s", stop_id, kept)
 
 
-def make_session(ctx: ExploreContext, row: dict, shapes: dict, work: Path, sv: StreetViewClient, tiles: TileViews,
+def make_session(ctx: ExploreContext, row: dict, shapes: dict, work: Path, sv: StreetViewClient | None,
+                 tiles: TileViews,
                  confirmer, scanner) -> Session | tuple[str, str]:
     stop_id = row["stop_id"]
     stop = ctx.all_stops.get(stop_id) or Stop(stop_id, row["name"], row["gtfs_lat"], row["gtfs_lon"])

@@ -142,8 +142,9 @@ class UsageLedger(_Db):
             self.settle(Reservation(key, this_month(), {}), {api: n})
 
 
-def open_metadata_cache(cache_dir: Path, lookup: Callable[[float, float, float], PanoMetadata]) -> MetadataCache:
-    return MetadataCache(cache_dir / "streetview_metadata.sqlite", lookup)
+def open_metadata_cache(cache_dir: Path, lookup: Callable[[float, float, float], PanoMetadata],
+                        name: str = "streetview_metadata.sqlite") -> MetadataCache:
+    return MetadataCache(cache_dir / name, lookup)
 
 
 def import_json_metadata(json_path: Path, cache: MetadataCache) -> int:

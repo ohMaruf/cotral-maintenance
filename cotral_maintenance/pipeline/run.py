@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..browser.lookup import WebsitePanoLookup
 from ..browser.server import CaptureServer
 from ..caches import UsageLedger, key_id, open_metadata_cache, this_month
 from ..errors import CotralMaintenanceError
@@ -140,8 +141,12 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
 
         metadata = None
         if "explore" in req.phases:
-            lookup_client = StreetViewClient(google.api_key, 20.0, google.referrer)
-            metadata = open_metadata_cache(paths.cache, lookup_client.get_metadata)
+            if req.images == "browser":
+                metadata = open_metadata_cache(paths.cache, WebsitePanoLookup().get_metadata,
+                                               "streetview_metadata_website.sqlite")
+            else:
+                lookup_client = StreetViewClient(google.api_key, 20.0, google.referrer)
+                metadata = open_metadata_cache(paths.cache, lookup_client.get_metadata)
         capturer = CaptureServer() if metadata and req.images == "browser" else None
         if capturer:
             capturer.start()

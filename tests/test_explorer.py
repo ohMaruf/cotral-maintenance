@@ -1536,3 +1536,35 @@ def test_without_free_images_navy_is_ignored(tmp_path):
     s.tile_source = NavyScanTiles()
     s.begin()
     assert s.scans[0]["navy"] == [] and s.scans[0]["zooms"] == []
+
+
+class FailingZoomTiles(ScanTiles):
+    def plan(self, pano_id, heading, pitch, fov, width, height, paid):
+        return heading, pitch, set()
+
+    def render(self, pano_id, heading, pitch, fov, width, height):
+        from cotral_maintenance.browser.server import CaptureError
+        if width == 512:
+            raise CaptureError("timeout: still grey")
+        return super().render(pano_id, heading, pitch, fov, width, height)
+
+
+def test_a_scan_zoom_that_fails_is_reported_and_the_other_opening_photo_is_still_scanned(tmp_path):
+    s = scanning_session(tmp_path, FakeScanner({1: (500.0, 500.0)}))
+    s.tile_source = FailingZoomTiles()
+    result = s.begin()
+    assert [scan["photo"] for scan in s.scans] == [1, 2]
+    assert "no close view could be taken (timeout: still grey)" in result.text
+
+
+def test_a_scan_strip_that_fails_is_reported_and_begin_goes_on(tmp_path):
+    from cotral_maintenance.browser.server import CaptureError
+
+    class NoStrip(ScanTiles):
+        def render(self, *view):
+            raise CaptureError("timeout")
+
+    s = scanning_session(tmp_path, FakeScanner())
+    s.tile_source = NoStrip()
+    result = s.begin()
+    assert result.text.count("its sidewalk could not be rendered") == 2 and len(s.photos) == 2

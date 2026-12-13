@@ -8,6 +8,7 @@ from typing import Protocol
 
 from PIL import Image
 
+from ..errors import CotralMaintenanceError
 from ..fileutils import write_atomic
 from ..provenance import utc_now
 from . import HARNESS_VERSION
@@ -784,7 +785,11 @@ class Session:
         key = f"s_{photo.pano_id}_{strip.heading:.1f}_{strip.fov:.1f}_{strip.pitch:.1f}_{strip.width}x{strip.height}.jpg"
         cached = self.image_cache / key
         if not cached.is_file():
-            write_atomic(cached, self.tile_source.render(*view))
+            try:
+                write_atomic(cached, self.tile_source.render(*view))
+            except CotralMaintenanceError as error:
+                return (f"SCAN of photo {photo.index}: not done, its sidewalk could not be rendered ({error}); only "
+                        f"sidewalk where a sign would look clear in the photo itself counts as seen close."), []
         folder = self.run_dir / "scans"
         folder.mkdir(exist_ok=True)
         image = Image.open(cached)
@@ -877,7 +882,7 @@ class Session:
             try:
                 z = self._narrow(self._pano(photo.pano_id), bearing, max(-30.0, min(45.0, elevation)),
                                  DEFAULT_ZOOM_FOV, "zoom", along=photo.along, parent=photo.index)
-            except ToolError as error:
+            except (ToolError, CotralMaintenanceError) as error:
                 lines.append(f"SCAN of photo {photo.index}: a possible stop sign {at}, but no close view could be "
                              f"taken ({error}).")
                 continue

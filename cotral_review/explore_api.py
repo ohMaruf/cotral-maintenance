@@ -6,6 +6,7 @@ from . import explore_schemas as schemas
 from .explore_state import Explore
 from .explorations import UnknownLayout, UnknownRun
 from .live import media_type
+from .media import sniffed_type
 
 router = APIRouter(prefix="/api/explorations")
 
@@ -39,6 +40,17 @@ def get_exploration_photo(run_id: str, file: str, state: Explore) -> FileRespons
     if path is None:
         raise HTTPException(404, f"unknown photo {file}")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/{run_id}/media/{file}", response_class=FileResponse, responses={200: {"content": {"image/*": {}}}})
+def get_exploration_media(run_id: str, file: str, state: Explore) -> FileResponse:
+    try:
+        path = state.explorations.media_path(run_id, file)
+    except UnknownRun as error:
+        raise HTTPException(404, f"unknown image {file}") from error
+    if path is None:
+        raise HTTPException(404, f"unknown image {file}")
+    return FileResponse(path, media_type=sniffed_type(path), headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/{run_id}/live/{file:path}", response_class=FileResponse, responses={200: {"content": {"image/*": {}}}})

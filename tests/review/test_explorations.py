@@ -12,7 +12,7 @@ from cotral_review.api import create_app
 from cotral_review.config import Settings
 
 from .conftest import IDS, JPEG
-from .explore_fixtures import NO_IMAGERY, NOT_FOUND, UNSCORED, write_csv
+from .explore_fixtures import NO_IMAGERY, NOT_FOUND, UNSCORED, event, turn, write_csv
 
 URL = "/api/explorations"
 REAL_RUN = Path("runs/smoke-local")
@@ -88,6 +88,34 @@ def test_events_interleave_thoughts_and_tool_calls_in_transcript_order(explore):
     assert reasoning["summary"] == "Look first." and reasoning["error"] is None and reasoning["photos"] == []
     assert reasoning["raw"] == {"request": None, "response": "Look first."}
     assert said["summary"] == "I will begin."
+
+
+def at(line: dict, seconds: int) -> dict:
+    return {"at": f"2026-11-06T11:00:{seconds:02d}+00:00", **line}
+
+
+def test_a_crashed_first_call_does_not_shift_the_pairing(explore, run_dir):
+    transcript = [
+        at(turn(1, "I begin.", None, ("begin",)), 1),
+        at({"turn": 1, "tool": "begin", "result": "ERROR: crash"}, 10),
+        at(turn(2, "Begin again.", None, ("begin",)), 20),
+        at({"turn": 2, "tool": "begin", "result": "ERROR"}, 40),
+        at(turn(3, "Look.", None, ("look",)), 41),
+        at({"turn": 3, "tool": "look", "result": "ok"}, 44),
+        at(turn(4, "I could not find the stop."), 45),
+    ]
+    recorded = [
+        event(40, "begin", error="begin() was already called"),
+        event(44, "look", "ok", photos_used=3),
+    ]
+    with RunStore(run_dir) as store:
+        row = store.exploration("b2")
+        store.put_exploration(row | {"record": row["record"] | {"events": recorded}}, [], transcript)
+    events = explore.get(f"{URL}/b2").json()["event_list"]
+    assert [(e["kind"], e["summary"][:20]) for e in events] == [
+        ("thought", "I begin."), ("thought", "Begin again."), ("begin", "ERROR: begin() was a"),
+        ("thought", "Look."), ("look", "ok"), ("thought", "I could not find the")]
+    assert events[-1]["seq"] == 6
 
 
 def test_tool_events_carry_args_result_photos_and_budget(explore):
@@ -228,3 +256,21 @@ def test_real_run_converts(tmp_path):
         for photo in body["photo_list"]:
             assert client.get(photo["url"]).status_code == 200
     assert client.get("/api/results").status_code == 200
+
+
+def test_finished_events_carry_their_maps_and_scans_as_media(explore, run_dir):
+    png = b"\x89PNG\r\n\x1a\nmap"
+    with RunStore(run_dir) as store:
+        sha = store.put_media(png)
+        stray = store.put_media(JPEG + b"not in the record")
+        row = store.exploration("b2")
+        events = [event(1, "show_map", photos=[sha], photos_used=1)]
+        store.put_exploration(row | {"record": row["record"] | {"events": events}}, [], [])
+    shown = explore.get(f"{URL}/b2").json()["event_list"][0]["images"]
+    assert shown == [f"{URL}/b2/media/{sha}.jpg"]
+    served = explore.get(shown[0])
+    assert served.status_code == 200 and served.content == png and served.headers["content-type"] == "image/png"
+    assert explore.get(f"{URL}/b2/media/{stray}.jpg").status_code == 404
+    assert explore.get(f"{URL}/a1/media/{sha}.jpg").status_code == 404
+    assert explore.get(f"{URL}/b2/media/..%2Frun.sqlite").status_code == 404
+    assert explore.get(f"{URL}/nope/media/{sha}.jpg").status_code == 404

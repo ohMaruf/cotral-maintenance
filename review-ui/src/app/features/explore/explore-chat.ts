@@ -1,5 +1,10 @@
 import { Exploration, ExplorationEvent } from '../../core/api/api.types';
-import { OutcomeTone, formatMeters, outcomeInfo } from '../../shared/lib/explore-format';
+import {
+  OutcomeTone,
+  formatMeters,
+  outcomeInfo,
+  towardLabel,
+} from '../../shared/lib/explore-format';
 import { orderedEvents } from './explore-view';
 import { resultText } from './event-kind';
 
@@ -339,6 +344,37 @@ export function outcomeItem(run: Exploration): ChatItem {
   });
 }
 
+export function unreferencedPhotoItems(
+  run: Exploration,
+  events: ExplorationEvent[],
+): Map<number | null, ChatItem> {
+  const referenced = new Set(events.flatMap((e) => e.photos));
+  const groups = new Map<number | null, number[]>();
+  for (const p of run.photo_list) {
+    if (referenced.has(p.index)) continue;
+    const anchor = events.find((e) => e.photos_used >= p.index)?.seq ?? null;
+    groups.set(anchor, [...(groups.get(anchor) ?? []), p.index]);
+  }
+  const items = new Map<number | null, ChatItem>();
+  for (const [anchor, indexes] of groups) {
+    const names = indexes.map((i) => {
+      const photo = run.photo_list.find((p) => p.index === i);
+      return photo ? `${i} (${towardLabel(photo, run.photo_list)})` : String(i);
+    });
+    items.set(
+      anchor,
+      item({
+        id: `lost-${anchor ?? 'end'}`,
+        kind: 'result',
+        side: 'system',
+        text: `Photos taken during a call that failed: ${names.join(', ')}.`,
+        photos: indexes,
+      }),
+    );
+  }
+  return items;
+}
+
 export function markAuthors(items: ChatItem[]): ChatItem[] {
   return items.map((it, i) => {
     const prev = items[i - 1];
@@ -355,7 +391,11 @@ export function buildChat(run: Exploration): ChatItem[] {
   const items: ChatItem[] = [];
   let cursor = 0;
   let previousLine = -1;
-  for (const e of orderedEvents(run)) {
+  const ordered = orderedEvents(run);
+  const lost = unreferencedPhotoItems(run, ordered);
+  for (const e of ordered) {
+    const before = lost.get(e.seq);
+    if (before) items.push(before);
     const wanted = e.kind === 'thought' ? 'thought' : 'tool';
     const at = timed.findIndex(
       (t, i) => i >= cursor && t.type === wanted && (wanted === 'thought' || t.tool === e.kind),
@@ -373,6 +413,8 @@ export function buildChat(run: Exploration): ChatItem[] {
   }
   const lastSeq = items.filter((i) => i.seq !== null).at(-1)?.seq ?? null;
   items.push(...helpersBetween(lines, previousLine, lines.length, lastSeq));
+  const after = lost.get(null);
+  if (after && !run.live) items.push(after);
   if (!run.live) items.push(outcomeItem(run));
   return markAuthors(items);
 }

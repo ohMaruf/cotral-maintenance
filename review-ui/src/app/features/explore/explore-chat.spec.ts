@@ -6,7 +6,7 @@ import {
   helperItem,
   photoOfFile,
 } from './explore-chat';
-import { event, exploration } from './explore-testing';
+import { event, exploration, photo } from './explore-testing';
 
 const reply = (content: string) => ({ choices: [{ message: { content } }] });
 
@@ -130,6 +130,7 @@ describe('buildChat', () => {
 
   const run = exploration('c1', {
     transcript,
+    photo_list: [photo(1), photo(3)],
     event_list: [
       event(1, {
         kind: 'begin',
@@ -215,5 +216,29 @@ describe('buildChat', () => {
     const items = buildChat(bad);
     expect(items[1]).toMatchObject({ kind: 'result', error: 'too far', text: 'too far' });
     expect(items.at(-1)).toMatchObject({ kind: 'outcome', text: 'Done.', title: 'Found' });
+  });
+
+  it('shows photos no event refers to before the first event that had them', () => {
+    const crashed = exploration('c4', {
+      transcript: [],
+      photo_list: [photo(1), photo(2), photo(3), photo(4)],
+      event_list: [
+        event(1, { kind: 'begin', error: 'begin() was already called', photos_used: 3 }),
+        event(2, { kind: 'zoom', photos: [4], photos_used: 4 }),
+      ],
+    });
+    const items = buildChat(crashed);
+    expect(items.map((i) => i.id)).toEqual([
+      'lost-1',
+      'e1-call',
+      'e1-result',
+      'e2-call',
+      'e2-result',
+      'outcome',
+    ]);
+    expect(items[0]).toMatchObject({ side: 'system', photos: [1, 2, 3] });
+    expect(items[0].text).toContain('Photos taken during a call that failed: 1');
+    const shown = items.flatMap((i) => (i.kind === 'result' ? i.photos : []));
+    expect(shown.sort()).toEqual([1, 2, 3, 4]);
   });
 });

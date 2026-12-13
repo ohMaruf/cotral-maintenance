@@ -19,3 +19,8 @@ def photo_file(run: RunStore, allowed: set[str], file: str) -> Path | None:
         return None
     path = run.media(match[1])
     return path if path.is_file() else None
+
+
+def sniffed_type(path: Path) -> str:
+    with path.open("rb") as handle:
+        return "image/png" if handle.read(8) == b"\x89PNG\r\n\x1a\n" else "image/jpeg"

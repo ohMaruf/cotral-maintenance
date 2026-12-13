@@ -54,6 +54,10 @@ def photo_url(stop_id: str, file: str) -> str:
     return f"/api/explorations/{stop_id}/photos/{file}"
 
 
+def media_url(stop_id: str, sha: str) -> str:
+    return f"/api/explorations/{stop_id}/media/{sha}.jpg"
+
+
 def live_url(stop_id: str, file: str) -> str:
     return f"/api/explorations/{stop_id}/live/{file}"
 
@@ -126,6 +130,28 @@ def _pending_calls(lines: list[Record], recorded_after: int) -> list[Any]:
     return calls[done + recorded_after:]
 
 
+PAIRING_SECONDS = 2.0
+
+
+def _moment(text: Any) -> float | None:
+    try:
+        moment = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _match(waiting: list[Record], line: Record) -> int | None:
+    seen = _moment(line.get("at"))
+    for i, e in enumerate(waiting):
+        if e["tool"] != line["tool"]:
+            continue
+        happened = _moment(e.get("at"))
+        if seen is None or happened is None or abs(seen - happened) <= PAIRING_SECONDS:
+            return i
+    return None
+
+
 def _events(recorded: list[Record], lines: list[Record], by_file: dict[str, int],
             image_url: Callable[[str], str] | None = None, live: bool = False) -> list[ExplorationEvent]:
     events: list[ExplorationEvent] = []
@@ -147,23 +173,23 @@ def _events(recorded: list[Record], lines: list[Record], by_file: dict[str, int]
         add(e["tool"], f"ERROR: {error}" if error else first_line(result or ""), error, e.get("photos") or [],
             e.get("photos_used"), e.get("args"), error if error else result, e.get("budget_used"))
 
-    pending = iter(recorded)
-    upcoming = next(pending, None)
+    waiting = list(recorded)
     for line in lines:
         if "tool" in line:
-            if upcoming is not None and upcoming["tool"] == line["tool"]:
-                add_recorded(upcoming)
-                upcoming = next(pending, None)
+            match = _match(waiting, line)
+            if match is not None:
+                for skipped in waiting[:match]:
+                    add_recorded(skipped)
+                add_recorded(waiting[match])
+                del waiting[:match + 1]
             continue
         for key in ("reasoning", "content"):
             text = line.get(key)
             if isinstance(text, str) and text.strip():
                 add("thought", text.strip(), None, [], None, None, text.strip())
-    leftover = 0
-    while upcoming is not None:
-        add_recorded(upcoming)
-        upcoming = next(pending, None)
-        leftover += 1
+    leftover = len(waiting)
+    for rest in waiting:
+        add_recorded(rest)
     if live:
         for call in _pending_calls(lines, leftover):
             add(_call_name(call) or "", "running…", None, [], None, _call_arguments(call), None, pending=True)
@@ -260,6 +286,13 @@ class ExplorationRepository:
         taken = {r["media"] for r in self.run.query("SELECT media FROM photos WHERE stop_id = ?", (stop_id,))}
         return photo_file(self.run, taken | set(row["stop_photos"]), file)
 
+    def media_path(self, stop_id: str, file: str) -> Path | None:
+        row = self.run.exploration(stop_id)
+        if row is None:
+            raise UnknownRun(stop_id)
+        referenced = {f for e in row["record"].get("events") or [] for f in e.get("photos") or []}
+        return photo_file(self.run, referenced, file)
+
     def live_file(self, stop_id: str, file: str) -> Path | None:
         return self.live.file(stop_id, file)
 
@@ -330,7 +363,7 @@ class ExplorationRepository:
         opening = next((e.get("photos") or [] for e in record.get("events") or [] if e.get("tool") == "begin"), [])
         by_file = {p["file"]: p["index"] for p in photo_records}
         events = (_events(record.get("events") or [], lines, by_file, lambda f: live_url(stop_id, f), live=True)
-                  if live else _events(record.get("events") or [], lines, by_file))
+                  if live else _events(record.get("events") or [], lines, by_file, lambda f: media_url(stop_id, f)))
         limits = record.get("limits") or [0.0, 0.0]
         photo_list = [
             _photo(live_url(stop_id, p["file"]) if live else photo_url(stop_id, f"{p['file']}.jpg"), p, opening)

@@ -16,10 +16,11 @@ from ..errors import CotralMaintenanceError
 from .compose import Shot
 
 logger = logging.getLogger(__name__)
+logging.getLogger("websockets").setLevel(logging.INFO)
 
 PROTOCOL_VERSION = 1
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = 8766
 CONNECT_TIMEOUT_S = 300.0
 CAPTURE_TIMEOUT_S = 45.0
 VIEW_TOLERANCE_DEG = 0.05

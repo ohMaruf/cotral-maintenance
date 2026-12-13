@@ -105,3 +105,13 @@ def test_extension_errors_are_raised(server):
 def test_capturing_without_an_extension_times_out():
     with CaptureServer(port=0, connect_timeout_s=0.2) as server, pytest.raises(CaptureError, match="no capture"):
         server.capture("pano", Shot(10, 0, 40, 800, 800))
+
+
+def test_a_failed_capture_is_retried_once(server):
+    tiles = FakeTiles(geometry())
+    answers = iter([lambda r: {"type": "error", "id": r["id"], "code": "timeout", "message": "grey"}])
+    extension = FakeExtension(server.port, tiles, lambda r: next(answers, lambda r: extension.render(r))(r))
+
+    BrowserViews(server).photo("pano", 10, 40, 0, 400, 400)
+
+    assert len(extension.requests) == 2

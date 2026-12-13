@@ -17,8 +17,8 @@ const request = {
   viewport: { width: 1200, height: 800 },
 };
 
-const server = new WebSocketServer({ host: "127.0.0.1", port: 8765 });
-console.log("listening on ws://127.0.0.1:8765, load the extension now");
+const server = new WebSocketServer({ host: "127.0.0.1", port: 8766 });
+console.log("listening on ws://127.0.0.1:8766, load the extension now");
 
 server.on("connection", (socket) => {
   socket.on("message", (data) => {

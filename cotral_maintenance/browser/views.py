@@ -5,7 +5,7 @@ from ..explorer.tileviews import TileViews
 from ..render import to_jpeg
 from ..tiles import PanoGeometry
 from .compose import Capture, Shot, Target, compose, plan
-from .server import Captured
+from .server import CaptureError, Captured
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,11 @@ class BrowserViews(TileViews):
         target = Target(heading, pitch, fov, width, height)
         captures = []
         for shot in plan(target):
-            captured = self.capturer.capture(pano_id, shot)
+            try:
+                captured = self.capturer.capture(pano_id, shot)
+            except CaptureError as error:
+                logger.warning("%s: capture failed (%s), retrying once", pano_id, error)
+                captured = self.capturer.capture(pano_id, shot)
             if captured.capture_date:
                 self.dates[pano_id] = captured.capture_date
             captures.append(Capture(captured.shot, captured.image))

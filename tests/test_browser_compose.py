@@ -39,7 +39,7 @@ def test_a_medium_view_is_one_capture_at_its_own_vertical_fov():
     shots = plan(Target(40, 5, 60, 512, 512))
 
     assert len(shots) == 1
-    assert shots[0].vfov == pytest.approx(60)
+    assert 60 < shots[0].vfov < 63
     assert (shots[0].heading, shots[0].pitch) == (40, 5)
 
 
@@ -74,3 +74,13 @@ def test_composing_fails_when_captures_leave_a_gap():
 
     with pytest.raises(ValueError):
         compose(target, [website(Shot(0, 0, 30, 400, 400), tiles)])
+
+
+def test_a_scan_strip_survives_the_rounding_and_viewport_the_website_gives_back():
+    target = Target(5.7, -4.7, 107.2, 2375, 788)
+    (planned,) = plan(target)
+    tiles = FakeTiles(geometry(heading=12.0))
+    rendered = Shot(round(planned.heading, 2) + 0.01, round(planned.pitch, 2) - 0.01, round(planned.vfov, 2),
+                    planned.width, planned.height - 1)
+
+    compose(target, [website(rendered, tiles)])

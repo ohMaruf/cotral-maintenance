@@ -12,6 +12,7 @@ MAX_VIEWPORT = (1400, 800)
 MIN_VIEWPORT_HEIGHT = 240
 SPACINGS = (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85)
 COVERAGE_GRID = 48
+MARGIN = 1.04
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,10 @@ def vertical_fov(hfov: float, width: int, height: int) -> float:
     return math.degrees(2 * math.atan(math.tan(math.radians(hfov) / 2) * height / width))
 
 
+def widen(fov: float) -> float:
+    return math.degrees(2 * math.atan(math.tan(math.radians(fov) / 2) * MARGIN))
+
+
 def viewport_for(aspect: float, max_viewport: tuple[int, int] = MAX_VIEWPORT) -> tuple[int, int]:
     max_w, max_h = max_viewport
     width, height = max_w, round(max_w / aspect)
@@ -83,7 +88,8 @@ def _covers(shots: list[Shot], target: Target) -> bool:
     n = COVERAGE_GRID
     w, h = (n, max(2, round(n * target.height / target.width))) if target.width >= target.height else \
         (max(2, round(n * target.width / target.height)), n)
-    yaw, elevation = view_directions(target.heading, target.pitch, target.fov, w, h)
+    fov = widen(target.fov)
+    yaw, elevation = view_directions(target.heading, target.pitch, fov, w, h)
     covered = np.zeros(yaw.shape, dtype=bool)
     for shot in shots:
         covered |= project(shot, yaw, elevation, (shot.width, shot.height))[2]
@@ -101,14 +107,14 @@ def _grid(target: Target, vfov: float, viewport: tuple[int, int], columns: int, 
 
 def plan(target: Target, max_viewport: tuple[int, int] = MAX_VIEWPORT) -> list[Shot]:
     viewport = viewport_for(target.width / target.height, max_viewport)
-    vfov = min(max(vertical_fov(target.fov, *viewport), MIN_VFOV), MAX_VFOV)
+    vfov = min(max(widen(vertical_fov(target.fov, *viewport)), MIN_VFOV), MAX_VFOV)
     single = Shot(target.heading, target.pitch, vfov, *viewport)
     if _covers([single], target):
         return [single]
     for total in range(2, 13):
         for rows in (r for r in range(1, total + 1) if total % r == 0):
             for port in dict.fromkeys((viewport, max_viewport)):
-                shot_vfov = MAX_VFOV if rows > 1 else min(max(vertical_fov(target.fov, *port), MIN_VFOV), MAX_VFOV)
+                shot_vfov = MAX_VFOV if rows > 1 else min(max(widen(vertical_fov(target.fov, *port)), MIN_VFOV), MAX_VFOV)
                 for spacing in SPACINGS:
                     shots = _grid(target, shot_vfov, port, total // rows, rows, spacing)
                     if _covers(shots, target):

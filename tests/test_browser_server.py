@@ -115,3 +115,29 @@ def test_a_failed_capture_is_retried_once(server):
     BrowserViews(server).photo("pano", 10, 40, 0, 400, 400)
 
     assert len(extension.requests) == 2
+
+
+def test_a_view_the_captures_do_not_cover_is_captured_again(server, monkeypatch):
+    from cotral_maintenance.browser import views as views_module
+    extension = FakeExtension(server.port, FakeTiles(geometry()))
+    real, failures = views_module.compose, iter([True])
+
+    def flaky(target, captures):
+        if next(failures, False):
+            raise ValueError("not covered")
+        return real(target, captures)
+
+    monkeypatch.setattr(views_module, "compose", flaky)
+
+    BrowserViews(server).photo("pano", 10, 40, 0, 400, 400)
+
+    assert len(extension.requests) == 2
+
+
+def test_a_view_never_covered_is_a_capture_error(server, monkeypatch):
+    from cotral_maintenance.browser import views as views_module
+    FakeExtension(server.port, FakeTiles(geometry()))
+    monkeypatch.setattr(views_module, "compose", lambda target, captures: (_ for _ in ()).throw(ValueError("gap")))
+
+    with pytest.raises(CaptureError, match="do not cover"):
+        BrowserViews(server).photo("pano", 10, 40, 0, 400, 400)

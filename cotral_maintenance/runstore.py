@@ -1,3 +1,4 @@
+import logging
 import hashlib
 import json
 import sqlite3
@@ -8,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from .provenance import utc_now
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 4
 DB_NAME = "run.sqlite"
@@ -254,8 +257,12 @@ class RunStore:
         with self._lock:
             if self._closed:
                 return
-            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            self._conn.execute("PRAGMA journal_mode=DELETE")
+            try:
+                self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                self._conn.execute("PRAGMA journal_mode=DELETE")
+            except sqlite3.OperationalError as error:
+                logger.warning("Run store left in WAL mode (%s): another program, e.g. the review app, has it open",
+                               error)
             self._conn.close()
             self._closed = True
 

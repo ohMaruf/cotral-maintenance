@@ -30,21 +30,32 @@ class BrowserViews(TileViews):
     def geometry(self, pano_id: str) -> PanoGeometry:
         return PanoGeometry(pano_id, *NOMINAL_SIZE, NOMINAL_TILE, NOMINAL_TILE, 0.0, 90.0, 0.0)
 
+    def _capture(self, pano_id: str, shot: Shot) -> Capture:
+        try:
+            captured = self.capturer.capture(pano_id, shot)
+        except CaptureError as error:
+            logger.warning("%s: capture failed (%s), retrying once", pano_id, error)
+            captured = self.capturer.capture(pano_id, shot)
+        if captured.capture_date:
+            self.dates[pano_id] = captured.capture_date
+        return Capture(captured.shot, captured.image)
+
     def render(self, pano_id: str, heading: float, pitch: float, fov: float, width: int, height: int) -> bytes:
         target = Target(heading, pitch, fov, width, height)
-        captures = []
-        for shot in plan(target):
+        for attempt in (1, 2):
+            captures = [self._capture(pano_id, shot) for shot in plan(target)]
             try:
-                captured = self.capturer.capture(pano_id, shot)
-            except CaptureError as error:
-                logger.warning("%s: capture failed (%s), retrying once", pano_id, error)
-                captured = self.capturer.capture(pano_id, shot)
-            if captured.capture_date:
-                self.dates[pano_id] = captured.capture_date
-            captures.append(Capture(captured.shot, captured.image))
-        logger.debug("%s %.1f/%.1f fov %.1f %dx%d from %d captures", pano_id, heading, pitch, fov, width, height,
-                     len(captures))
-        return to_jpeg(compose(target, captures))
+                image = compose(target, captures)
+            except ValueError:
+                logger.error("%s: %s not covered by %s (attempt %d)", pano_id, target,
+                             [(c.shot, c.image.size) for c in captures], attempt)
+                if attempt == 2:
+                    raise CaptureError(f"the website's views of {pano_id} do not cover {target}") from None
+                continue
+            logger.debug("%s %.1f/%.1f fov %.1f %dx%d from %d captures", pano_id, heading, pitch, fov, width,
+                         height, len(captures))
+            return to_jpeg(image)
+        raise AssertionError
 
     def photo(self, pano_id: str, heading: float, fov: float, pitch: float, width: int, height: int) -> bytes:
         return self.render(pano_id, heading, pitch, fov, width, height)

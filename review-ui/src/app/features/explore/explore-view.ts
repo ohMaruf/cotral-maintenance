@@ -4,7 +4,7 @@ import {
   ExplorationPhoto,
   ExplorationSummary,
 } from '../../core/api/api.types';
-import { UNVERSIONED } from '../../shared/lib/explore-format';
+import { UNVERSIONED, towardLabel } from '../../shared/lib/explore-format';
 
 export function parseSeq(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -124,4 +124,61 @@ export function visibleRuns(
       .filter((g) => harness === null || g.version === harness)
       .flatMap((g) => g.runs),
   ];
+}
+
+export interface MediaItem {
+  key: string;
+  url: string;
+  caption: string;
+  photo: number | null;
+}
+
+export function photoCaption(photo: ExplorationPhoto, all: ExplorationPhoto[]): string {
+  const toward = towardLabel(photo, all);
+  const numbered =
+    photo.toward !== 'stop_photo' && photo.shot > 0
+      ? toward.replace(/^sweep/, `sweep ${photo.shot}`)
+      : toward;
+  const parts = [`Photo ${photo.index}`, numbered];
+  if (photo.source === 'tiles') parts.push('tiles');
+  if (photo.opening) parts.push('opening');
+  return parts.join(' · ');
+}
+
+export function imageLabel(url: string): string {
+  const name = decodeURIComponent(url.split('/').pop() ?? url).replace(/\.[a-z]+$/i, '');
+  return name.replace(/_/g, ' ');
+}
+
+export function eventMedia(run: Exploration, event: ExplorationEvent): MediaItem[] {
+  const photos = event.photos
+    .map((i) => photoByIndex(run, i))
+    .filter((p): p is ExplorationPhoto => p !== null)
+    .map((p) => ({
+      key: `photo-${p.index}`,
+      url: p.url,
+      caption: photoCaption(p, run.photo_list),
+      photo: p.index,
+    }));
+  const images = event.images.map((url) => ({
+    key: `image-${url}`,
+    url,
+    caption: imageLabel(url),
+    photo: null,
+  }));
+  return [...photos, ...images];
+}
+
+export function mediaFor(
+  run: Exploration,
+  events: ExplorationEvent[],
+  current: ExplorationEvent | null,
+): MediaItem[] {
+  if (!current) return [];
+  const upTo = events.slice(0, events.indexOf(current) + 1).reverse();
+  for (const e of upTo) {
+    const items = eventMedia(run, e);
+    if (items.length > 0) return items;
+  }
+  return [];
 }

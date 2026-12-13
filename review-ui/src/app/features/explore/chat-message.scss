@@ -1,0 +1,254 @@
+@use 'theme' as *;
+
+:host {
+  display: block;
+}
+
+.row {
+  display: flex;
+  padding: 0 $space-3;
+
+  &.first {
+    margin-top: $space-3;
+  }
+
+  &.ai {
+    justify-content: flex-start;
+  }
+
+  &.system {
+    justify-content: flex-end;
+  }
+}
+
+.bubble {
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+  min-width: 0;
+  max-width: 92%;
+  padding: $space-2 $space-3;
+  border: $border-width solid $color-border;
+  border-radius: $radius-md;
+  background: $color-surface;
+  color: $color-text;
+  font-size: $text-md;
+  cursor: pointer;
+
+  .ai > & {
+    background: $color-accent-bg;
+    border-color: transparent;
+  }
+
+  .ai > &.call {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  &.danger {
+    border-color: $color-danger;
+    background: $color-danger-bg;
+  }
+
+  &.focused {
+    box-shadow: 0 0 0 2px $color-accent;
+  }
+
+  &:hover {
+    border-color: $color-border-strong;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &.helper {
+    max-width: 80%;
+    margin-right: $space-4;
+    padding: $space-1 $space-2;
+    border-style: dashed;
+    background: $color-surface-2;
+    font-size: $text-sm;
+  }
+
+  &.outcome {
+    width: 100%;
+    max-width: 100%;
+    margin-top: $space-3;
+    padding: $space-3;
+    border-color: $color-border-strong;
+    cursor: default;
+  }
+
+  &.typing {
+    flex-direction: row;
+    align-items: center;
+    gap: $space-2;
+    cursor: default;
+  }
+}
+
+.author {
+  color: $color-text-muted;
+  font-size: $text-xs;
+  font-weight: $weight-medium;
+  letter-spacing: 0;
+}
+
+.text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.thought .text {
+  font-size: $text-md;
+  line-height: $leading-normal;
+}
+
+.mono-text {
+  font-family: $font-mono;
+  font-size: $text-sm;
+  line-height: $leading-snug;
+}
+
+.helper .text {
+  font-family: $font-sans;
+}
+
+.helper-head,
+.outcome-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-1 $space-2;
+}
+
+.helper-name {
+  font-weight: $weight-medium;
+}
+
+.muted {
+  color: $color-text-muted;
+  font-size: $text-sm;
+}
+
+.error-label {
+  color: $color-danger;
+  font-size: $text-sm;
+  font-weight: $weight-medium;
+}
+
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-1;
+  margin: $space-1 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thumb {
+  display: block;
+  padding: 0;
+  border: $border-width solid $color-border-strong;
+  border-radius: $radius-sm;
+  background: $color-viewer-bg;
+  cursor: pointer;
+  overflow: hidden;
+
+  &:hover {
+    border-color: $color-accent;
+  }
+
+  img {
+    width: 72px;
+    height: 54px;
+    object-fit: cover;
+  }
+}
+
+.meta {
+  display: flex;
+  align-items: baseline;
+  gap: $space-2;
+  color: $color-text-faint;
+  font-size: $text-xs;
+  @include tabular;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: $color-accent;
+  font-size: $text-sm;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  align-self: flex-start;
+
+  &.raw-toggle {
+    font-size: $text-xs;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.raw {
+  max-height: 16rem;
+  margin: $space-1 0 0;
+  padding: $space-2;
+  border-radius: $radius-sm;
+  background: $color-surface-2;
+  color: $color-text;
+  font-family: $font-mono;
+  font-size: $text-xs;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.dots {
+  display: inline-flex;
+  gap: 3px;
+
+  i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: $color-text-muted;
+    animation: pulse 1.2s ease-in-out infinite;
+
+    &:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+
+    &:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+  }
+}
+
+@keyframes pulse {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+  }
+
+  30% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dots i {
+    animation: none;
+    opacity: 0.6;
+  }
+}

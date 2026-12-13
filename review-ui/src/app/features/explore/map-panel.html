@@ -1,0 +1,50 @@
+<div class="map-wrap">
+  <app-geo-map
+    bleed
+    label="Map of the path, candidates and photos of this run"
+    [layers]="layers()"
+    [bounds]="bounds()"
+    [fitPadding]="50"
+    (layerClick)="onLayerClick($event)"
+  />
+  <div class="toggles" role="group" aria-label="Map layers">
+    <label>
+      <input type="checkbox" [checked]="showFeatures()" (change)="toggleFeatures()" />
+      OSM features
+    </label>
+  </div>
+  <details class="legend">
+    <summary class="disclosure">
+      <svg lucideChevronRight size="14" aria-hidden="true"></svg>Legend
+    </summary>
+    <ul aria-label="Map legend">
+      @for (l of legend; track l.kind) {
+        <li>
+          <span class="geo-marker" [class]="'geo-marker pin-' + l.kind" aria-hidden="true">{{
+            l.letter
+          }}</span>
+          {{ l.label }}
+        </li>
+      }
+      @for (k of osmLegend; track k.code) {
+        <li>
+          <span class="geo-marker pin-feature" aria-hidden="true">{{ k.code }}</span>
+          {{ k.label }}
+        </li>
+      }
+      <li><span class="geo-marker camera past" aria-hidden="true">1</span> Photo (cone = view)</li>
+      <li><span class="geo-marker arrow path-key" aria-hidden="true">➤</span> Bus path</li>
+      @for (c of candidateLegend; track c.status) {
+        <li>
+          <span
+            class="geo-marker diamond"
+            [class]="'geo-marker diamond cand-' + c.status"
+            aria-hidden="true"
+            >◆</span
+          >
+          Candidate {{ c.label }}
+        </li>
+      }
+    </ul>
+  </details>
+</div>

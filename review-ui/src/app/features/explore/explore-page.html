@@ -1,234 +1,81 @@
-<div class="layout">
-  <aside class="runs" aria-label="Runs">
-    <h1 class="visually-hidden">Runs</h1>
-    @if (runs.isLoading() && !runs.hasValue()) {
-      <app-state-message kind="loading" title="Loading runs…" />
-    } @else if (runsError(); as err) {
-      <app-state-message
-        kind="error"
-        title="Could not load the runs"
-        [message]="err.message"
-        actionLabel="Try again"
-        (action)="reloadRuns()"
-      />
-    } @else if (allRuns().length === 0) {
-      <app-state-message
-        kind="empty"
-        title="No exploration runs yet"
-        message="Run experiments/explore/agent_dry_run.py to record some."
-      />
-    } @else {
-      <label class="filter">
-        <span class="visually-hidden">Harness</span>
-        <select [value]="harness() ?? ''" (change)="setHarness($any($event.target).value)">
-          <option value="">All versions ({{ runs.value()?.length }})</option>
-          @for (v of versionOptions(); track v.version) {
-            <option [value]="v.version" [selected]="v.version === harness()">
-              {{ v.label }} ({{ v.runs }})
-            </option>
-          }
-        </select>
-      </label>
-      @if (runList().length === 0) {
-        <app-state-message
-          kind="empty"
-          title="No runs of this harness version"
-          actionLabel="Show all versions"
-          (action)="setHarness('')"
-        />
-      } @else {
-        <app-run-list
-          [runs]="runList()"
-          [selectedId]="runId() ?? null"
-          [harness]="harness() ?? null"
-        />
-      }
+<div class="shell">
+  <div class="bar">
+    <h1 class="visually-hidden">Explore</h1>
+    <app-run-picker
+      [runs]="runList()"
+      [total]="allRuns().length"
+      [selectedId]="runId() ?? null"
+      [harness]="harness() ?? null"
+      [versions]="versionOptions()"
+      [loading]="runs.isLoading() && !runs.hasValue()"
+      [error]="runsError()"
+      (harnessChange)="setHarness($event)"
+      (step)="stepRun($event)"
+      (retry)="reloadRuns()"
+    />
+    @if (loadedRun(); as r) {
+      <app-run-header [run]="r" />
     }
-  </aside>
+  </div>
 
-  <section class="main">
-    @if (!runId()) {
-      @if (runList().length > 0) {
-        <app-state-message kind="empty" title="Select a run" message="Pick one on the left." />
-      }
-    } @else if (run.isLoading() && !run.hasValue()) {
-      <app-state-message kind="loading" title="Loading run…" />
-    } @else if (runError(); as err) {
-      <app-state-message
-        kind="error"
-        title="Could not load this run"
-        [message]="err.message"
-        actionLabel="Try again"
-        (action)="reloadRun()"
-      />
-    } @else if (loadedRun(); as r) {
-      <div class="work">
-        <div class="left">
-          <app-run-header [run]="r" />
-
-          <div class="map-wrap">
-            <app-geo-map
-              bleed
-              label="Map of the path, candidates and photos of this run"
-              [layers]="layers()"
-              [bounds]="bounds()"
-              [fitPadding]="50"
-              (layerClick)="onLayerClick($event)"
-            />
-            <div class="toggles" role="group" aria-label="Map layers">
-              <label>
-                <input type="checkbox" [checked]="showFeatures()" (change)="toggleFeatures()" />
-                OSM features
-              </label>
-            </div>
-            <details class="legend">
-              <summary class="disclosure">
-                <svg lucideChevronRight size="14" aria-hidden="true"></svg>Legend
-              </summary>
-              <ul aria-label="Map legend">
-                @for (l of legend; track l.kind) {
-                  <li>
-                    <span
-                      class="geo-marker"
-                      [class]="'geo-marker pin-' + l.kind"
-                      aria-hidden="true"
-                      >{{ l.letter }}</span
-                    >
-                    {{ l.label }}
-                  </li>
-                }
-                @for (k of osmLegend; track k.code) {
-                  <li>
-                    <span class="geo-marker pin-feature" aria-hidden="true">{{ k.code }}</span>
-                    {{ k.label }}
-                  </li>
-                }
-                <li>
-                  <span class="geo-marker camera past" aria-hidden="true">1</span> Photo (cone =
-                  view)
-                </li>
-                <li>
-                  <span class="geo-marker arrow path-key" aria-hidden="true">➤</span> Bus path
-                </li>
-                @for (c of candidateLegend; track c.status) {
-                  <li>
-                    <span
-                      class="geo-marker diamond"
-                      [class]="'geo-marker diamond cand-' + c.status"
-                      aria-hidden="true"
-                      >◆</span
-                    >
-                    Candidate {{ c.label }}
-                  </li>
-                }
-              </ul>
-            </details>
-          </div>
-
-          <div class="below">
-            @if (stopPhotos().length > 0) {
-              <section class="stop-photos" aria-label="Stop photos">
-                <h2>Stop photos</h2>
-                <ul>
-                  @for (sp of stopPhotos(); track sp.index) {
-                    <li>
-                      <button type="button" class="stop-photo" (click)="openPhoto(sp.index)">
-                        <img [src]="sp.url" [alt]="'Stop photo ' + sp.index" loading="lazy" />
-                        <span class="cap"
-                          ><strong>Photo {{ sp.index }}</strong> · fov {{ sp.fov }}°</span
-                        >
-                      </button>
-                    </li>
-                  }
-                </ul>
-              </section>
-            }
-
-            <ol class="film" aria-label="Photos in the order taken">
-              @for (p of photos(); track p.photo.index) {
-                <li>
-                  <button
-                    type="button"
-                    class="frame"
-                    [class.later]="p.later"
-                    [class.current]="current()?.photos?.includes(p.photo.index)"
-                    [attr.aria-current]="current()?.photos?.includes(p.photo.index) ? 'true' : null"
-                    [title]="p.caption"
-                    (click)="goToPhoto(p.photo.index)"
-                  >
-                    <img [src]="p.photo.url" alt="" decoding="async" />
-                    <span class="cap">{{ p.caption }}</span>
-                  </button>
-                </li>
-              }
-            </ol>
-
-            @if (current(); as c) {
-              <app-event-detail [event]="c" [run]="r" (photoOpen)="openPhoto($event)" />
-            } @else {
-              <app-state-message kind="empty" title="This run has no events" />
-            }
-          </div>
-        </div>
-
-        <nav class="timeline" aria-label="Events in order">
-          <h2 class="tl-title section-label">
-            Events <span class="mono">{{ position() }} / {{ events().length }}</span>
-            @if (live() && !following()) {
-              <button type="button" class="follow" (click)="follow()">Follow latest</button>
-            }
-          </h2>
-          <ol>
-            @for (row of rows(); track row.event.seq) {
-              <li>
-                <button
-                  #stepEl
-                  type="button"
-                  class="step"
-                  [attr.data-seq]="row.event.seq"
-                  [class.photo-step]="row.event.photos.length > 0"
-                  [class.thought]="row.kind.thought"
-                  [class.danger]="row.kind.danger"
-                  [attr.aria-current]="row.event.seq === current()?.seq ? 'step' : null"
-                  (click)="goTo(row.event.seq)"
-                >
-                  <span class="seq">{{ row.event.seq }}</span>
-                  <span class="kind mono" [title]="row.kind.label">
-                    <app-kind-icon [name]="row.kind.icon" />
-                    @if (row.kind.thought) {
-                      thought
-                    } @else if (row.event.kind === 'tool_error') {
-                      error
-                    } @else {
-                      <span class="tool">{{ row.event.kind }}</span>
-                    }
-                  </span>
-                  <span class="used" [title]="r.budget_unit + ' used'"
-                    >{{ row.event.budget_used }}/{{ r.budget_max }}</span
-                  >
-                  <span class="sum">
-                    @if (row.kind.thought) {
-                      <q>{{ row.line }}</q>
-                    } @else {
-                      {{ row.line }}
-                    }
-                  </span>
-                </button>
-              </li>
-            }
-          </ol>
-          <details class="keys">
-            <summary class="disclosure">
-              <svg lucideChevronRight size="14" aria-hidden="true"></svg>Keys
-            </summary>
-            <p class="hint">
-              <kbd>←</kbd> <kbd>→</kbd> previous / next event, <kbd>Home</kbd> <kbd>End</kbd> first
-              / last, <kbd>,</kbd> <kbd>.</kbd> previous / next photo, <kbd>[</kbd> <kbd>]</kbd>
-              previous / next run
-            </p>
-          </details>
-        </nav>
+  @if (!runId()) {
+    @if (runList().length > 0) {
+      <app-state-message kind="empty" title="Select a run" message="Pick one in the Runs menu." />
+    }
+  } @else if (run.isLoading() && !run.hasValue()) {
+    <app-state-message kind="loading" title="Loading run…" />
+  } @else if (runError(); as err) {
+    <app-state-message
+      kind="error"
+      title="Could not load this run"
+      [message]="err.message"
+      actionLabel="Try again"
+      (action)="reloadRun()"
+    />
+  } @else if (loadedRun(); as r) {
+    <div #body class="body" [style.--chat-w.px]="chatWidth()">
+      <div class="left">
+        <app-map-panel
+          [run]="r"
+          [photosUsed]="photosUsed()"
+          [highlight]="highlight()"
+          (photoClick)="pickPhoto($event)"
+        />
+        <app-media-panel
+          [items]="mediaItems()"
+          [selected]="selectedMedia()"
+          [strip]="strip()"
+          [inherited]="inherited()"
+          (choose)="choose($event)"
+          (stripPick)="pickPhoto($event)"
+          (open)="openMedia($event)"
+        />
       </div>
-    }
-  </section>
+      <div
+        class="split"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the conversation"
+        tabindex="0"
+        [attr.aria-valuenow]="chatWidth()"
+        aria-valuemin="320"
+        aria-valuemax="760"
+        (pointerdown)="startResize($event)"
+        (keydown)="resizeKey($event)"
+      ></div>
+      <app-chat-panel
+        [runKey]="r.run_id"
+        [items]="chat()"
+        [context]="context()"
+        [focusedSeq]="current()?.seq ?? null"
+        [live]="live()"
+        [followLatest]="following()"
+        [scrollRequest]="scrollRequest()"
+        (activate)="activate($event)"
+        (pick)="pickThumb($event)"
+        (hover)="hovered.set($event)"
+        (follow)="follow()"
+      />
+    </div>
+  }
 </div>

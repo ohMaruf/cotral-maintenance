@@ -1,21 +1,21 @@
 @use 'theme' as *;
 
-.head {
-  position: relative;
-  padding: $space-2 $space-4;
-  border-bottom: $border-width solid $color-border;
+:host {
+  display: block;
+  min-width: 0;
+  flex: 1;
 }
 
-.line1 {
+.head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: $space-2;
   min-width: 0;
-  padding-right: 6rem;
 
   h1 {
     min-width: 0;
-    font-size: $text-lg;
+    font-size: $text-base;
   }
 }
 
@@ -42,26 +42,24 @@
   white-space: nowrap;
 }
 
-.reason {
-  min-width: 0;
-  color: $color-text-muted;
-  font-size: $text-sm;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .line2 {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
   margin: 0;
   color: $color-text-muted;
   font-size: $text-sm;
+  white-space: nowrap;
+  overflow: hidden;
   @include tabular;
 
   > span + span::before {
     content: '·';
     padding: 0 $space-1;
+  }
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -70,12 +68,11 @@
 }
 
 .more {
+  position: relative;
+  margin-left: auto;
   font-size: $text-sm;
 
   > summary {
-    position: absolute;
-    top: $space-2;
-    right: $space-4;
     color: $color-text-muted;
 
     &:hover {
@@ -85,10 +82,20 @@
 }
 
 .facts {
+  position: absolute;
+  top: calc(100% + #{$space-2});
+  right: 0;
+  z-index: $z-overlay;
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: $space-1 $space-4;
-  margin: $space-2 0 0;
+  width: 26rem;
+  max-width: 90vw;
+  margin: 0;
+  padding: $space-3;
+  border: $border-width solid $color-border-strong;
+  border-radius: $radius-md;
+  background: $color-surface;
 
   dt {
     color: $color-text-muted;
@@ -96,16 +103,6 @@
 
   dd {
     margin: 0;
-    overflow-wrap: anywhere;
-  }
-}
-
-.report {
-  margin-top: $space-2;
-
-  p {
-    margin: $space-1 0 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 }

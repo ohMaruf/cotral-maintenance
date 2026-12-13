@@ -1,4 +1,4 @@
-import { argRows, checklistRows, eventKindInfo, resultText, timelineLine } from './event-kind';
+import { eventKindInfo, resultText } from './event-kind';
 import { event } from './explore-testing';
 
 describe('eventKindInfo', () => {
@@ -27,28 +27,7 @@ describe('eventKindInfo', () => {
   });
 });
 
-describe('argRows', () => {
-  it('lists arguments, dropping null ones and stringifying values', () => {
-    expect(argRows({ from_m: 5, toward: 'forward', target_m: null, tags: ['a'] })).toEqual([
-      { key: 'from_m', value: '5' },
-      { key: 'toward', value: 'forward' },
-      { key: 'tags', value: '["a"]' },
-    ]);
-  });
-
-  it('gives no rows for missing or non-object requests', () => {
-    expect(argRows(null)).toEqual([]);
-    expect(argRows('text')).toEqual([]);
-    expect(argRows([1])).toEqual([]);
-    expect(argRows({})).toEqual([]);
-  });
-});
-
-describe('text helpers', () => {
-  it('flattens whitespace for the timeline line', () => {
-    expect(timelineLine(event(1, { summary: ' a\n  b ' }))).toBe('a b');
-  });
-
+describe('resultText', () => {
   it('returns the result text, as is for strings and as JSON otherwise', () => {
     expect(resultText(event(1, { raw: { request: {}, response: 'full\ntext' } }))).toBe(
       'full\ntext',
@@ -57,16 +36,5 @@ describe('text helpers', () => {
       '{\n  "a": 1\n}',
     );
     expect(resultText(event(1, { raw: { request: {}, response: null } }))).toBe('');
-  });
-});
-
-describe('checklistRows', () => {
-  it('puts yes first, then unsure, then no, keeping the order within an answer', () => {
-    expect(
-      checklistRows({ a: 'no', b: 'unsure', c: 'yes', d: 'no', e: 'maybe', f: 'yes' }).map(
-        (r) => r.feature,
-      ),
-    ).toEqual(['c', 'f', 'b', 'a', 'd', 'e']);
-    expect(checklistRows({})).toEqual([]);
   });
 });

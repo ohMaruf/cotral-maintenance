@@ -9,74 +9,68 @@ import {
   input,
   signal,
   untracked,
-  viewChildren,
+  viewChild,
 } from '@angular/core';
-import { LucideChevronRight } from '@lucide/angular';
 import { Router } from '@angular/router';
 import { ApiError, toApiError } from '../../core/api/api-error';
 import { ApiService } from '../../core/api/api.service';
-import { ExplorationPhoto } from '../../core/api/api.types';
 import { ShortcutService } from '../../core/services/shortcut.service';
-import { GeoMap } from '../../shared/geo-map/geo-map';
-import { OSM_LEGEND, loadShowFeatures, saveShowFeatures } from '../../shared/geo-map/osm-features';
-import { towardLabel, toViewerPhoto, versionLabel } from '../../shared/lib/explore-format';
+import { toViewerPhoto, versionLabel } from '../../shared/lib/explore-format';
 import { StateMessage } from '../../shared/state-message/state-message';
 import { PhotoViewerService } from '../photo-viewer/photo-viewer.service';
-import { eventKindInfo, timelineLine } from './event-kind';
-import { EventDetail } from './event-detail';
-import {
-  PIN_LETTERS,
-  buildExploreLayers,
-  exploreBounds,
-  photoIndexOfLayer,
-} from './explore-layers';
+import { ChatMessageContext } from './chat-context';
+import { ChatPanel, ScrollRequest } from './chat-panel';
+import { ThumbPick } from './chat-message';
+import { buildChat } from './explore-chat';
 import {
   EventStep,
+  MediaItem,
   adjacentRun,
-  groupRuns,
-  visibleRuns,
   currentEvent,
+  eventMedia,
   eventOfPhoto,
+  groupRuns,
+  mediaFor,
   orderedEvents,
   parseSeq,
+  photoCaption,
   stepPhotoSeq,
   stepSeq,
+  visibleRuns,
 } from './explore-view';
-import { KindIconView } from './kind-icon';
+import { MapPanel } from './map-panel';
+import { MediaPanel, StripPhoto } from './media-panel';
 import { RunHeader } from './run-header';
-import { RunList } from './run-list';
+import { RunPicker } from './run-picker';
 
-const LEGEND = (
-  [
-    ['gtfs', 'GTFS'],
-    ['places', 'Places'],
-    ['verified', 'Verified'],
-    ['estimate', 'Submitted position'],
-  ] as const
-).map(([kind, label]) => ({ kind, label, letter: PIN_LETTERS[kind] }));
-
-const CANDIDATE_LEGEND = [
-  { status: 'spotted', label: 'spotted' },
-  { status: 'awaiting_checklist', label: 'awaiting checklist' },
-  { status: 'confirmed', label: 'confirmed' },
-  { status: 'rejected', label: 'rejected' },
-];
-
-const FEATURES_KEY = 'explore.osmFeatures';
 const POLL_MS = 3000;
+const WIDTH_KEY = 'explore.chatWidth';
+const WIDTH_MIN = 320;
+const WIDTH_MAX = 760;
+const WIDTH_DEFAULT = 420;
+const WIDTH_STEP = 24;
+
+function loadWidth(): number {
+  try {
+    const n = Number(localStorage.getItem(WIDTH_KEY));
+    return n >= WIDTH_MIN && n <= WIDTH_MAX ? n : WIDTH_DEFAULT;
+  } catch {
+    return WIDTH_DEFAULT;
+  }
+}
+
+function saveWidth(width: number): void {
+  try {
+    localStorage.setItem(WIDTH_KEY, String(width));
+  } catch {
+    return;
+  }
+}
 
 @Component({
   selector: 'app-explore-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    EventDetail,
-    GeoMap,
-    KindIconView,
-    LucideChevronRight,
-    RunHeader,
-    RunList,
-    StateMessage,
-  ],
+  imports: [ChatPanel, MapPanel, MediaPanel, RunHeader, RunPicker, StateMessage],
   templateUrl: './explore-page.html',
   styleUrl: './explore-page.scss',
 })
@@ -88,11 +82,6 @@ export class ExplorePage {
   readonly runId = input<string | undefined>();
   readonly event = input<string | undefined>();
   readonly harness = input<string | undefined>();
-
-  protected readonly legend = LEGEND;
-  protected readonly candidateLegend = CANDIDATE_LEGEND;
-  protected readonly osmLegend = OSM_LEGEND;
-  protected readonly showFeatures = signal(loadShowFeatures(FEATURES_KEY));
 
   protected readonly runs = rxResource({ stream: () => this.api.explorations() });
   protected readonly run = rxResource({
@@ -131,55 +120,68 @@ export class ExplorePage {
   protected readonly current = computed(() =>
     currentEvent(this.events(), parseSeq(this.event()), this.live()),
   );
-  private readonly currentSeq = computed(() => this.current()?.seq);
-  protected readonly position = computed(() => {
-    const c = this.current();
-    return c ? this.events().indexOf(c) + 1 : 0;
+  protected readonly photosUsed = computed(() => this.current()?.photos_used ?? 0);
+
+  protected readonly chat = computed(() => {
+    const run = this.loadedRun();
+    return run ? buildChat(run) : [];
+  });
+  protected readonly context = computed<ChatMessageContext>(() => {
+    const run = this.loadedRun();
+    return {
+      photoUrls: new Map((run?.photo_list ?? []).map((p) => [p.index, p.url])),
+      budgetMax: run?.budget_max ?? 0,
+      budgetUnit: run?.budget_unit ?? 'images',
+      author: run?.model ?? 'AI',
+    };
   });
 
-  protected readonly rows = computed(() =>
-    this.events().map((e) => ({
-      event: e,
-      kind: eventKindInfo(e.kind, e.error),
-      line: timelineLine(e),
-    })),
-  );
-  protected readonly photos = computed(() => {
+  private readonly selection = signal<{ seq: number; key: string } | null>(null);
+  protected readonly hovered = signal<number[] | null>(null);
+  protected readonly scrollRequest = signal<ScrollRequest | null>(null);
+  protected readonly chatWidth = signal(loadWidth());
+
+  protected readonly mediaItems = computed<MediaItem[]>(() => {
+    const run = this.loadedRun();
+    return run ? mediaFor(run, this.events(), this.current()) : [];
+  });
+  protected readonly inherited = computed(() => {
+    const run = this.loadedRun();
+    const current = this.current();
+    return run && current
+      ? eventMedia(run, current).length === 0 && this.mediaItems().length > 0
+      : false;
+  });
+  protected readonly selectedMedia = computed<MediaItem | null>(() => {
+    const items = this.mediaItems();
+    const sel = this.selection();
+    const wanted = sel && sel.seq === this.current()?.seq ? sel.key : null;
+    return items.find((i) => i.key === wanted) ?? items[0] ?? null;
+  });
+  protected readonly highlight = computed(() => {
+    const hovered = this.hovered();
+    if (hovered) return hovered;
+    const photo = this.selectedMedia()?.photo;
+    return photo !== null && photo !== undefined ? [photo] : (this.current()?.photos ?? []);
+  });
+  protected readonly strip = computed<StripPhoto[]>(() => {
     const run = this.loadedRun();
     if (!run) return [];
-    const used = this.current()?.photos_used ?? 0;
+    const inFocus = new Set(this.mediaItems().map((i) => i.photo));
+    const used = this.photosUsed();
     return [...run.photo_list]
       .sort((a, b) => a.index - b.index)
-      .map((photo, i, all) => ({
-        photo,
-        later: photo.index > used,
-        caption: caption(photo, towardLabel(photo, all)),
+      .map((p) => ({
+        index: p.index,
+        url: p.url,
+        caption: photoCaption(p, run.photo_list),
+        later: p.index > used,
+        inFocus: inFocus.has(p.index),
       }));
   });
-  protected readonly stopPhotos = computed(() => {
-    const run = this.loadedRun();
-    if (!run) return [];
-    return run.stop_photos
-      .map((i) => run.photo_list.find((p) => p.index === i))
-      .filter((p): p is ExplorationPhoto => p !== undefined);
-  });
 
-  protected readonly layers = computed(() => {
-    const run = this.loadedRun();
-    if (!run) return [];
-    const current = this.current();
-    return buildExploreLayers(run, {
-      photosUsed: current?.photos_used ?? 0,
-      currentPhotos: current?.photos ?? [],
-      showOsmFeatures: this.showFeatures(),
-    });
-  });
-  protected readonly bounds = computed(() => {
-    const run = this.loadedRun();
-    return run ? exploreBounds(run) : null;
-  });
-
-  private readonly rowEls = viewChildren<ElementRef<HTMLElement>>('stepEl');
+  private readonly body = viewChild<ElementRef<HTMLElement>>('body');
+  private scrollNonce = 0;
 
   constructor() {
     inject(ShortcutService).listen({
@@ -204,11 +206,12 @@ export class ExplorePage {
     });
 
     effect(() => {
-      const seq = this.currentSeq();
-      const el = untracked(() => this.rowEls()).find(
-        (r) => r.nativeElement.dataset['seq'] === String(seq),
-      );
-      el?.nativeElement.scrollIntoView?.({ block: 'nearest' });
+      const id = this.loadedRun()?.run_id;
+      untracked(() => {
+        const seq = parseSeq(this.event());
+        this.hovered.set(null);
+        this.scrollRequest.set(id && seq !== null ? this.nextRequest(seq) : null);
+      });
     });
 
     effect((onCleanup) => {
@@ -219,6 +222,10 @@ export class ExplorePage {
   }
 
   private readonly polling = computed(() => this.live() || this.allRuns().some((r) => r.live));
+
+  private nextRequest(seq: number): ScrollRequest {
+    return { seq, nonce: ++this.scrollNonce };
+  }
 
   private refresh(): void {
     this.runs.reload();
@@ -236,11 +243,6 @@ export class ExplorePage {
     });
   }
 
-  protected toggleFeatures(): void {
-    this.showFeatures.update((v) => !v);
-    saveShowFeatures(FEATURES_KEY, this.showFeatures());
-  }
-
   protected reloadRuns(): void {
     this.runs.reload();
   }
@@ -249,13 +251,18 @@ export class ExplorePage {
     this.run.reload();
   }
 
-  protected goTo(seq: number): void {
+  protected goTo(seq: number, scroll = true): void {
     const id = this.runId();
     if (!id) return;
+    if (scroll) this.scrollRequest.set(this.nextRequest(seq));
     void this.router.navigate(['/explore', id], {
       queryParams: { event: seq, ...this.harnessParam() },
       replaceUrl: true,
     });
+  }
+
+  protected activate(seq: number): void {
+    this.goTo(seq, false);
   }
 
   protected step(step: EventStep): void {
@@ -295,31 +302,63 @@ export class ExplorePage {
     return harness ? { queryParams: { harness } } : {};
   }
 
-  protected goToPhoto(index: number): void {
+  protected pickPhoto(index: number): void {
     const e = eventOfPhoto(this.events(), index);
-    if (e) this.goTo(e.seq);
+    if (!e) return;
+    this.selection.set({ seq: e.seq, key: `photo-${index}` });
+    this.goTo(e.seq);
   }
 
-  protected onLayerClick(id: string): void {
-    const index = photoIndexOfLayer(id);
-    if (index !== null) this.goToPhoto(index);
+  protected pickThumb(pick: ThumbPick): void {
+    if (pick.seq === null) return;
+    this.selection.set({ seq: pick.seq, key: pick.key });
+    this.goTo(pick.seq, false);
   }
 
-  protected openPhoto(index: number): void {
+  protected choose(key: string): void {
+    const seq = this.current()?.seq;
+    if (seq !== undefined) this.selection.set({ seq, key });
+  }
+
+  protected openMedia(item: MediaItem): void {
     const run = this.loadedRun();
     if (!run) return;
-    const i = run.photo_list.findIndex((p) => p.index === index);
+    if (item.photo === null) {
+      window.open(item.url, '_blank', 'noopener');
+      return;
+    }
+    const i = run.photo_list.findIndex((p) => p.index === item.photo);
     void this.viewer.open(run.photo_list.map(toViewerPhoto), Math.max(0, i), run.name);
   }
-}
 
-function caption(photo: ExplorationPhoto, toward: string): string {
-  const numbered =
-    photo.toward !== 'stop_photo' && photo.shot > 0
-      ? toward.replace(/^sweep/, `sweep ${photo.shot}`)
-      : toward;
-  const parts = [`Photo ${photo.index}`, numbered];
-  if (photo.source === 'tiles') parts.push('tiles');
-  if (photo.opening) parts.push('opening');
-  return parts.join(' · ');
+  protected startResize(event: PointerEvent): void {
+    const body = this.body()?.nativeElement;
+    if (!body) return;
+    const target = event.currentTarget as HTMLElement;
+    target.setPointerCapture(event.pointerId);
+    const move = (e: PointerEvent) => this.setWidth(body.getBoundingClientRect().right - e.clientX);
+    const stop = () => {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', stop);
+      target.removeEventListener('pointercancel', stop);
+      saveWidth(this.chatWidth());
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', stop);
+    target.addEventListener('pointercancel', stop);
+  }
+
+  protected resizeKey(event: KeyboardEvent): void {
+    const delta =
+      event.key === 'ArrowLeft' ? WIDTH_STEP : event.key === 'ArrowRight' ? -WIDTH_STEP : 0;
+    if (delta === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.setWidth(this.chatWidth() + delta);
+    saveWidth(this.chatWidth());
+  }
+
+  private setWidth(width: number): void {
+    this.chatWidth.set(Math.round(Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, width))));
+  }
 }

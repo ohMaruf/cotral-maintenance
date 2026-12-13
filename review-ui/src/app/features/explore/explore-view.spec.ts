@@ -4,13 +4,16 @@ import {
   groupRuns,
   visibleRuns,
   currentEvent,
+  eventMedia,
+  mediaFor,
+  photoCaption,
   eventOfPhoto,
   orderedEvents,
   parseSeq,
   stepPhotoSeq,
   stepSeq,
 } from './explore-view';
-import { event, exploration, harness, summary } from './explore-testing';
+import { event, exploration, harness, photo, summary } from './explore-testing';
 
 const events = exploration().event_list;
 
@@ -130,5 +133,34 @@ describe('live runs', () => {
     expect(currentEvent(events, null, true)?.seq).toBe(events.at(-1)?.seq);
     expect(currentEvent(events, 2, true)?.seq).toBe(2);
     expect(currentEvent(events, null)?.seq).toBe(events[0].seq);
+  });
+});
+
+describe('media', () => {
+  const run = exploration('m', {
+    photo_list: [photo(1), photo(2), photo(3, { toward: 'zoom', parent: 1, fov: 10 })],
+    event_list: [
+      event(1, { kind: 'begin', photos: [1, 2] }),
+      event(2, { kind: 'thought' }),
+      event(3, { kind: 'zoom', photos: [3], images: ['/api/x/aerial_map.png'] }),
+    ],
+  });
+  const events = orderedEvents(run);
+
+  it('lists the photos then the images of an event', () => {
+    expect(eventMedia(run, events[2]).map((m) => m.key)).toEqual([
+      'photo-3',
+      'image-/api/x/aerial_map.png',
+    ]);
+    expect(eventMedia(run, events[2])[1].caption).toBe('aerial map');
+  });
+
+  it('falls back to the last earlier event with media for a thought', () => {
+    expect(mediaFor(run, events, events[1]).map((m) => m.photo)).toEqual([1, 2]);
+    expect(mediaFor(run, events, null)).toEqual([]);
+  });
+
+  it('captions a zoom with its parent', () => {
+    expect(photoCaption(run.photo_list[2], run.photo_list)).toContain('zoom');
   });
 });

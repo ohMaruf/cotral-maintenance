@@ -19,8 +19,6 @@ import {
 import { stopSearchUrl } from '../../shared/lib/format';
 import { Badge } from '../../shared/badge/badge';
 
-export const LONG_REPORT_CHARS = 400;
-
 @Component({
   selector: 'app-run-header',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,7 +53,4 @@ export class RunHeader {
     const { along_from, along_to } = this.run().limits;
     return `${along_from.toFixed(0)} m … ${along_to.toFixed(0)} m along the path`;
   });
-  protected readonly longReport = computed(
-    () => (this.run().report?.length ?? 0) > LONG_REPORT_CHARS,
-  );
 }

@@ -1,0 +1,137 @@
+@let it = item();
+<div
+  class="row"
+  [class.ai]="it.side === 'ai'"
+  [class.system]="it.side === 'system'"
+  [class.first]="it.first"
+  [attr.data-seq]="it.seq"
+  [attr.data-id]="it.id"
+  (mouseenter)="enter()"
+  (mouseleave)="leave()"
+  (focusin)="enter()"
+  (focusout)="leave()"
+>
+  <div
+    class="bubble"
+    role="group"
+    tabindex="0"
+    [class.focused]="focused()"
+    [class.danger]="it.error !== null"
+    [class.thought]="it.kind === 'thought'"
+    [class.call]="it.kind === 'call'"
+    [class.helper]="it.kind === 'helper'"
+    [class.outcome]="it.kind === 'outcome'"
+    [attr.aria-label]="it.side === 'ai' ? 'Message from the AI' : 'Message from the system'"
+    (click)="select()"
+    (keydown.enter)="select()"
+  >
+    @if (it.first && it.kind !== 'helper' && it.kind !== 'outcome') {
+      <span class="author">{{ it.side === 'ai' ? context().author : 'Harness' }}</span>
+    }
+
+    @switch (it.kind) {
+      @case ('thought') {
+        <p class="text">{{ it.text }}</p>
+      }
+      @case ('call') {
+        <app-tool-call-chip [tool]="it.tool ?? ''" [label]="it.label ?? ''" [error]="it.error" />
+      }
+      @case ('helper') {
+        <p class="helper-head">
+          <span class="helper-name">{{ it.title }}</span>
+          @if (it.detail) {
+            <span class="muted">{{ it.detail }}</span>
+          }
+          @if (it.seconds !== null) {
+            <span class="muted">{{ it.seconds }} s</span>
+          }
+        </p>
+        <p class="text">{{ it.text }}</p>
+      }
+      @case ('outcome') {
+        <p class="outcome-head">
+          <span class="muted">Outcome</span>
+          <app-badge [tone]="it.tone ?? 'neutral'" [icon]="outcomeIcon()">{{ it.title }}</app-badge>
+        </p>
+        @if (it.text) {
+          <p class="text">{{ it.text }}</p>
+        }
+        @if (it.detail) {
+          <p class="muted">{{ it.detail }}</p>
+        }
+      }
+      @default {
+        @if (it.error) {
+          <p class="error-label">Refused</p>
+        }
+        @if (shown()) {
+          <p class="text mono-text">{{ shown() }}</p>
+        }
+        @if (collapsed().truncated) {
+          <button
+            type="button"
+            class="link"
+            [attr.aria-expanded]="expanded()"
+            (click)="expanded.set(!expanded()); $event.stopPropagation()"
+          >
+            {{ expanded() ? 'less' : 'more' }}
+          </button>
+        }
+      }
+    }
+
+    @if (thumbs().length > 0) {
+      <ul class="thumbs" aria-label="Images">
+        @for (t of thumbs(); track t.key) {
+          <li>
+            <button
+              type="button"
+              class="thumb"
+              [title]="t.label"
+              (click)="pickThumb(t.key); $event.stopPropagation()"
+            >
+              <img [src]="t.url" [alt]="t.label" loading="lazy" decoding="async" />
+            </button>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (it.kind !== 'outcome' && (clock() || budget() || it.raw)) {
+      <p class="meta">
+        @if (clock()) {
+          <time [attr.datetime]="it.at" [title]="it.at">{{ clock() }}</time>
+        }
+        @if (budget()) {
+          <span [title]="(it.photosUsed ?? 0) + ' photos taken so far'">{{ budget() }}</span>
+        }
+        @if (it.raw && it.kind !== 'call') {
+          <button
+            type="button"
+            class="link raw-toggle"
+            [attr.aria-expanded]="rawOpen()"
+            (click)="rawOpen.set(!rawOpen()); $event.stopPropagation()"
+          >
+            raw
+          </button>
+        }
+      </p>
+    }
+    @if (rawJson()) {
+      <pre
+        class="raw"
+        tabindex="0"
+        (click)="$event.stopPropagation()"
+        (keydown.enter)="$event.stopPropagation()"
+        >{{ rawJson() }}</pre>
+    }
+  </div>
+</div>
+@if (it.kind === 'call' && it.pending) {
+  <div class="row system first">
+    <div class="bubble typing" role="status" aria-label="The harness is running the call">
+      <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="muted">running…</span>
+    </div>
+  </div>
+}

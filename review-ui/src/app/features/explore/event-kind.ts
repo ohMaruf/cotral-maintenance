@@ -56,30 +56,8 @@ export function eventKindInfo(kind: string, error: string | null = null): EventK
   };
 }
 
-export function argRows(request: unknown): { key: string; value: string }[] {
-  if (request === null || typeof request !== 'object' || Array.isArray(request)) return [];
-  return Object.entries(request as Record<string, unknown>)
-    .filter(([, v]) => v !== null && v !== undefined)
-    .map(([key, v]) => ({ key, value: typeof v === 'string' ? v : JSON.stringify(v) }));
-}
-
-export function timelineLine(event: ExplorationEvent): string {
-  return event.summary.replace(/\s+/g, ' ').trim();
-}
-
 export function resultText(event: ExplorationEvent): string {
   const response = event.raw.response;
   if (response === null || response === undefined) return '';
   return typeof response === 'string' ? response : JSON.stringify(response, null, 2);
-}
-
-const CHECK_ORDER: Record<string, number> = { yes: 0, unsure: 1, no: 2 };
-
-export function checklistRows(
-  checklist: Record<string, string>,
-): { feature: string; answer: string }[] {
-  return Object.entries(checklist)
-    .map(([feature, answer], i) => ({ feature, answer, i }))
-    .sort((a, b) => (CHECK_ORDER[a.answer] ?? 3) - (CHECK_ORDER[b.answer] ?? 3) || a.i - b.i)
-    .map(({ feature, answer }) => ({ feature, answer }));
 }

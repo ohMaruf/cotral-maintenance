@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px system-ui, sans-serif; margin: 12px; width: 260px; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+  dt { color: #666; }
+  dd { margin: 0; word-break: break-word; }
+</style>
+</head>
+<body>
+<dl>
+  <dt>Harness</dt><dd id="connection"></dd>
+  <dt>In progress</dt><dd id="current"></dd>
+  <dt>Captures</dt><dd id="done"></dd>
+  <dt>Last error</dt><dd id="error"></dd>
+</dl>
+<script src="popup.js" type="module"></script>
+</body>
+</html>

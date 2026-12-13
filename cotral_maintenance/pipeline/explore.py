@@ -178,9 +178,14 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
     transcript: list[dict] = []
     lock = threading.Lock()
 
+    live = work / "transcript.jsonl"
+
     def log(entry: dict) -> None:
+        line = {"at": utc_now(), **entry}
         with lock:
-            transcript.append({"at": utc_now(), **entry})
+            transcript.append(line)
+            with live.open("a") as out:
+                out.write(json.dumps(line) + "\n")
         progress_line(stop_id, entry)
 
     started_at, t0 = utc_now(), time.monotonic()

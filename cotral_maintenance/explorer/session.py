@@ -30,6 +30,7 @@ CORNER_STEP_M = 6.0
 SECOND_VIEW_SPAN_M = 3.0
 SECOND_VIEW_RANGE = (0.6, 1.6)
 SECOND_VIEW_FOV = 30.0
+NEW_ANGLE_DEG = 15.0
 RING_START_M = {"osm": 25.0, "places": 50.0, "gtfs": 50.0}
 RING_STEP_M = 25.0
 RING_GROWTH = 0.3
@@ -324,7 +325,7 @@ class Session:
         text = (f"PHOTO {v.index}: candidate {candidate} seen from another panorama ({_m(along)}, {d:.0f} m from its "
                 f"estimated position), {self._narrow_note(v)}. It is aimed at the ESTIMATED position, so the object may "
                 f"be off centre. If you see it: mark_candidate on this photo with same_as={candidate} (two panoramas "
-                f"triangulate its position).\n" + self._rejudge(c, v) + "\n\n" + self._state())
+                f"triangulate its position).\n" + self._rejudge(c, v)[0] + "\n\n" + self._state())
         return self._log("look_from", args, ToolResult(text, [self._file(v)]))
 
     def mark_candidate(self, photo: int, x: float, y: float, kind: str, same_as: int | None = None) -> ToolResult:
@@ -998,13 +999,7 @@ class Session:
                         f"({c.evidence}), {self._describe(c)} {self._ground_range_note(c)}")
             return (f"JUDGED by the confirmer: {self._heard(checklist)}. Candidate {c.index} CONFIRMED ({c.evidence}), "
                     f"{self._describe(c)} submit_found({c.index}); look_from({c.index}) first triangulates its position.")
-        a = checklist.answers
-        lookalike = [k for k in LOOKALIKE_FEATURES if a.get(k) == "yes"]
-        design = a.get("same_design_as_reference")
-        maybe = a.get("could_be_stop_from_another_angle") in ("yes", "unsure") or a.get("shelter") == "unsure" or \
-            design in ("yes", "unsure") or any(a.get(k) == "yes" for k in ("fermata_or_bus_text", "cotral_logo"))
-        core = any(a.get(k) == "yes" for k in ("fermata_or_bus_text", "cotral_logo", "timetable", "shelter"))
-        if (lookalike and design != "yes" and not core) or not maybe:
+        if not could_be_stop(checklist.answers):
             return f"JUDGED by the confirmer: not a stop ({self._heard(checklist)})."
         self.candidates.append(c)
         target = self.world.frame.to_xy(c.lat, c.lon)
@@ -1018,24 +1013,40 @@ class Session:
             return (f"JUDGED by the confirmer: {self._heard(checklist)}: it could be a stop seen badly from here, but no "
                     f"second view could be taken ({error}). Candidate {c.index} stays open: look at it from elsewhere.")
         shown.append(second)
-        return (f"JUDGED by the confirmer: {self._heard(checklist)}: it could be a stop seen badly from here, so the "
+        judged, answers = self._rejudge(c, second)
+        text = (f"JUDGED by the confirmer: {self._heard(checklist)}: it could be a stop seen badly from here, so the "
                 f"harness looked at it from another panorama: PHOTO {second.index}, {self._narrow_note(second)}.\n"
-                + self._rejudge(c, second))
+                + judged)
+        if c.status != "spotted" or answers is None or not could_be_stop(answers):
+            return text
+        try:
+            pano = self._new_angle(c, target, {view.pano_id, second.pano_id})
+            here = self._xy(pano)
+            d = max(math.dist(here, target), 1.0)
+            fov = max(ZOOM_FOV[0], min(ZOOM_FOV[1], 2 * math.degrees(math.atan(SECOND_VIEW_SPAN_M / d))))
+            third = self._narrow(pano, compass(target[0] - here[0], target[1] - here[1]), 0.0, fov, "look_from",
+                                 along=self.world.path.along_near(here, c.along, 60.0))
+        except (ToolError, CotralMaintenanceError) as error:
+            return text + f"\nStill unsure, but no view from a different angle could be taken ({error})."
+        shown.append(third)
+        return (text + f"\nStill unsure, so the harness looked at it from a different angle: PHOTO {third.index}, "
+                       f"{self._narrow_note(third)}.\n" + self._rejudge(c, third)[0])
 
-    def _rejudge(self, c: Candidate, view: Photo) -> str:
+    def _rejudge(self, c: Candidate, view: Photo) -> tuple[str, dict | None]:
         checklist = self._judge(view)
         if checklist is None:
-            return f"Not judged automatically: confirm({c.index}) after marking it on this photo."
+            return f"Not judged automatically: confirm({c.index}) after marking it on this photo.", None
         result = verdict(checklist.answers)
         if c.status == "confirmed" and not result.confirmed:
-            return f"Second view judged: {self._heard(checklist)} (candidate {c.index} stays confirmed)."
+            return (f"Second view judged: {self._heard(checklist)} (candidate {c.index} stays confirmed).",
+                    checklist.answers)
         if result.confirmed:
             self._record_judgement(c, view, checklist, result)
             return (f"Second view JUDGED by the confirmer: {self._heard(checklist)}. Candidate {c.index} CONFIRMED "
-                    f"({c.evidence}). submit_found({c.index}).")
+                    f"({c.evidence}). submit_found({c.index})."), checklist.answers
         c.status = "spotted"
         return (f"Second view judged: {self._heard(checklist)}. That does not settle it (the view may have missed the "
-                f"object): candidate {c.index} stays open.")
+                f"object): candidate {c.index} stays open."), checklist.answers
 
     def _record_judgement(self, c: Candidate, view: Photo, checklist, result) -> None:
         c.checklist, c.plate_text, c.confirmer_note = checklist.answers, checklist.plate_text, checklist.note
@@ -1088,6 +1099,18 @@ class Session:
         paid = (f"{p.tiles} tile{'s' if p.tiles != 1 else ''} ({self.max_tiles - len(self.tiles_paid)} left)"
                 if p.source == "tiles" else "1 Static image (no tiles left)")
         return f"heading {p.heading:.0f}°, pitch {p.pitch:.0f}°, fov {p.fov:.0f}°, {p.width}x{p.height}, cost {paid}"
+
+    def _new_angle(self, c: Candidate, target, used: set[str]) -> Panorama:
+        seen = [compass(target[0] - self._xy(p)[0], target[1] - self._xy(p)[1])
+                for p in self.world.panoramas if p.pano_id in used]
+        fresh = [p for p in self.world.panoramas if p.pano_id not in used
+                 and 5.0 <= math.dist(self._xy(p), target) <= LOOK_FROM_MAX_M
+                 and all(abs(angle_diff(compass(target[0] - self._xy(p)[0], target[1] - self._xy(p)[1]), b))
+                         >= NEW_ANGLE_DEG for b in seen)]
+        if not fresh:
+            raise ToolError(f"no panorama within {LOOK_FROM_MAX_M:.0f} m sees candidate {c.index} from a different "
+                            f"angle")
+        return min(fresh, key=lambda p: math.dist(self._xy(p), target))
 
     def _other_viewpoint(self, c: Candidate, target, used: set[str]) -> Panorama:
         close = [p for p in self.world.panoramas if p.pano_id not in used
@@ -1726,6 +1749,15 @@ def _frange(lo: float, hi: float, step: float):
 
 STOP_LIKE_WORDS = ("sign", "panel", "pole", "post", "plate", "shelter", "canopy", "bench", "marking", "bus", "stop",
                    "fermata", "waiting", "timetable", "board", "lay-by", "layby", "zig")
+
+
+def could_be_stop(a: dict) -> bool:
+    lookalike = [k for k in LOOKALIKE_FEATURES if a.get(k) == "yes"]
+    design = a.get("same_design_as_reference")
+    maybe = a.get("could_be_stop_from_another_angle") in ("yes", "unsure") or a.get("shelter") == "unsure" or \
+        design in ("yes", "unsure") or any(a.get(k) == "yes" for k in ("fermata_or_bus_text", "cotral_logo"))
+    core = any(a.get(k) == "yes" for k in ("fermata_or_bus_text", "cotral_logo", "timetable", "shelter"))
+    return maybe and not (lookalike and design != "yes" and not core)
 
 
 def names_a_stop_like_thing(what: str) -> bool:

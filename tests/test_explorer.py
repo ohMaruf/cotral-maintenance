@@ -355,10 +355,33 @@ def test_a_judged_look_alike_is_closed_without_a_candidate(session):
 def test_something_that_could_be_a_stop_is_looked_at_from_a_second_viewpoint(session):
     session.tile_source = FakeTiles()
     result = spot_and_confirm(session, could_be_stop_from_another_angle="yes")  # a shelter from behind, say
-    zoom, second = session.photos[-2:]
-    assert second.toward == "look_from" and second.pano_id != zoom.pano_id and len(session.confirmer.seen) == 2
+    zoom, second, third = session.photos[-3:]
+    assert second.toward == "look_from" and second.pano_id != zoom.pano_id
+    assert third.toward == "look_from" and third.pano_id not in (zoom.pano_id, second.pano_id)
+    assert len(session.confirmer.seen) == 3 and "from a different angle" in result.text
     # a second view that doesn't confirm can't reject: it may not show the object at all
     assert "stays open" in result.text and session.candidates[0].status == "spotted"
+
+
+def test_an_unsure_second_view_is_followed_by_a_tight_view_from_a_clearly_different_angle(session):
+    session.tile_source = FakeTiles()
+    spot_and_confirm(session, could_be_stop_from_another_angle="yes")
+    c = session.candidates[0]
+    target = session.world.frame.to_xy(c.lat, c.lon)
+    bearings = [compass(target[0] - session._xy(session._pano(p.pano_id))[0],
+                        target[1] - session._xy(session._pano(p.pano_id))[1]) for p in session.photos[-3:]]
+    assert all(abs(angle_diff(bearings[2], b)) >= 15.0 for b in bearings[:2])
+    assert session.photos[-1].fov <= 20.0
+
+
+def test_a_second_view_that_says_not_a_stop_gets_no_third(session):
+    session.tile_source = FakeTiles()
+    session.confirmer = FakeConfirmer(could_be_stop_from_another_angle="yes",
+                                      then={"could_be_stop_from_another_angle": "no"})
+    session.begin()
+    before = len(session.photos)
+    result = session.zoom(1, 500, 500, 10, "blue panel on a pole")
+    assert len(session.photos) == before + 2 and "different angle" not in result.text
 
 
 def test_a_cotral_design_beside_a_look_alike_gets_a_second_view(session):
@@ -372,7 +395,7 @@ def test_the_second_view_frames_the_first_views_sight_line(session):
     """The second view covers the sight line from 0.6 to 1.6 times the estimated distance, not just the estimate."""
     session.tile_source = FakeTiles()
     spot_and_confirm(session, could_be_stop_from_another_angle="yes")
-    zoom, second = session.photos[-2:]
+    zoom, second = session.photos[-3:-1]
     c = session.candidates[0]
     origin = session._camera(zoom).position
     bearing = c.views[0][1]

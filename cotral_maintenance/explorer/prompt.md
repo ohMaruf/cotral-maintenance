@@ -52,6 +52,11 @@ and 60 tiles for close views (a zoom or look_from costs about 2-4). Marking, the
   pixels, easily lost against a tree or in blur: "glimpsed" sidewalk still has to be swept close.
 - Something between the camera and the kerb (a tree, a parked van, another sign's pole) can hide a sign. The scan
   says where; that stretch is BLOCKED from one side, and a sweep aimed at it looks from the other side.
+- A BUS, coach or minibus standing at the kerb is a strong clue: buses wait at stops, so its sign is often right
+  beside or behind it, hidden by the bus. Never move on from a parked bus without seeing past it from other
+  angles: zoom on any pole or panel showing above, before or after it, mark it (or the bus) and look_from
+  panoramas before AND after it, and sweep that stretch from the other side. A pole half-seen past a bus's end
+  is worth a tight zoom from each of those panoramas.
 - The SEARCH RING: sweeps aim within a distance of the start that starts at 25 m (OpenStreetMap start) or 50 m
   (others) and widens every 2 sweeps, ahead and behind alike, faster the wider it is (by 30%, at least 25 m), up to 600 m.
   One side reaches at most 50 m beyond what the other side has been swept, so the search grows on both sides

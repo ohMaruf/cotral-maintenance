@@ -1727,3 +1727,37 @@ def test_a_parked_bus_is_looked_past_from_20_m(tmp_path):
     _, shown = session._look_past()
     assert [p.along for p in shown if p.toward == "sweep_behind"] == [pytest.approx(48.0, abs=6)]
     assert any(p.toward.endswith("ahead") and p.along == pytest.approx(0.0, abs=6) for p in session.photos)
+
+
+def test_two_failed_captures_in_a_row_end_the_search_without_a_result(session, monkeypatch):
+    from cotral_maintenance.browser.server import CaptureError
+    from cotral_maintenance.explorer.agent import Gate
+
+    def blank():
+        raise CaptureError("capture_failed: captured frame was blank")
+
+    monkeypatch.setattr(session, "begin", blank)
+    gate = Gate(session, [], lambda *a, **k: None, 10, lambda entry: None)
+    first, _ = gate("begin", {})
+    assert "Try again" in first and gate.fatal is None
+    second, _ = gate("begin", {})
+    assert isinstance(gate.fatal, CaptureError) and gate.ended == "the browser capture failed"
+    assert "search is over" in second and session.outcome is None
+
+
+def test_a_begin_that_failed_is_not_replayed(session, monkeypatch):
+    from cotral_maintenance.browser.server import CaptureError
+    from cotral_maintenance.explorer.agent import Gate
+    real, attempts = session.begin, []
+
+    def flaky():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise CaptureError("timeout: still grey")
+        return real()
+
+    monkeypatch.setattr(session, "begin", flaky)
+    gate = Gate(session, [], lambda *a, **k: None, 10, lambda entry: None)
+    gate("begin", {})
+    text, _ = gate("begin", {})
+    assert len(attempts) == 2 and "STOP f1" in text and gate.fatal is None

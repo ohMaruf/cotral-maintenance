@@ -3,7 +3,10 @@ import io
 import itertools
 import json
 import logging
+import os
 import queue
+import shutil
+import subprocess
 import threading
 from dataclasses import dataclass
 from typing import Self
@@ -68,6 +71,7 @@ class CaptureServer:
         self._replies: dict[str, queue.Queue] = {}
         self._server: Server | None = None
         self._thread: threading.Thread | None = None
+        self._awake: subprocess.Popen | None = None
         self.captures = 0
 
     def __enter__(self) -> Self:
@@ -85,9 +89,15 @@ class CaptureServer:
         self._server = serve(self._handle, self._host, self._port, max_size=64 * 2 ** 20)
         self._thread = threading.Thread(target=self._server.serve_forever, name="capture-server", daemon=True)
         self._thread.start()
+        if shutil.which("caffeinate"):
+            self._awake = subprocess.Popen(["caffeinate", "-d", "-w", str(os.getpid())])
         logger.info("Waiting for the capture extension on ws://%s:%d", self._host, self.port)
 
     def close(self) -> None:
+        if self._awake is not None:
+            self._awake.terminate()
+            self._awake.wait(timeout=5)
+            self._awake = None
         if self._server:
             self._server.shutdown()
         if self._thread:

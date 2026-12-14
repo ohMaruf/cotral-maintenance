@@ -18,6 +18,7 @@ import uvicorn
 from mcp.server.mcpserver import Image, MCPServer
 from PIL import Image as PILImage
 
+from ..browser.server import CaptureError
 from ..errors import ApiError, CotralMaintenanceError
 from .llm import MAX_REPEATS, STALL_END, STALL_NUDGE, TOOLS, call, check, progress
 from .session import Session, ToolError
@@ -31,6 +32,7 @@ EXPLORER_TIMEOUT_S = 3600
 EXTRA_AGENT_TURNS = 10
 GRACE_AFTER_END_S = 60
 MCP_TOOL_TIMEOUT_S = 900
+MAX_CAPTURE_FAILURES = 2
 AGY_APP = "/Applications/Gemini.app/Contents/Helpers/agy"
 LIMIT_WORDS = re.compile(r"usage limit|rate limit|limit reached|out of extra usage|credit balance|"
                          r"please run /login|not logged in|sign in|invalid api key|quota|resource.exhausted",
@@ -324,6 +326,7 @@ class Gate:
         self.ended_at: float | None = None
         self.fatal: BaseException | None = None
         self.begun: tuple[str, list[Path]] | None = None
+        self.capture_failures = 0
 
     def end(self, reason: str) -> None:
         if self.ended is None:
@@ -347,11 +350,18 @@ class Gate:
                     raise ToolError(problem)
                 result = call(session, name, args, self.references, self.draw_map)
                 text, images = result.text, list(result.images)
+                self.capture_failures = 0
             except ToolError as error:
                 session.log_error(name, args, str(error))
                 failed = f"{name}:{error}"
                 text = f"ERROR: {error}"
             except (CotralMaintenanceError, OSError) as error:
+                failed = f"{name}:{type(error).__name__}"
+                self.capture_failures = self.capture_failures + 1 if isinstance(error, CaptureError) else 0
+                if self.capture_failures >= MAX_CAPTURE_FAILURES:
+                    self.fatal = error
+                    self.end("the browser capture failed")
+                    return f"ERROR: {error}. The search is over. Stop now.", []
                 if isinstance(error, ApiError) and error.fatal:
                     self.fatal = error
                     self.end("Google refused a request")

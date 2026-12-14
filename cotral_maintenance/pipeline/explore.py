@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..browser.server import CaptureServer
+from ..browser.server import CaptureError, CaptureServer
 from ..browser.views import BrowserViews
 from ..errors import ApiError, CotralMaintenanceError
 from ..caches import BudgetExhausted, MetadataCache, UsageLedger
@@ -117,6 +117,11 @@ def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, st
                 ctx.stop(f"Google refused a request: {error}")
                 raise
             logger.warning("%s: a Google request failed (%s); not stored, explored again next run", stop_id, error)
+            return "failed"
+        except CaptureError as error:
+            ctx.stop(f"the browser capture failed: {error}")
+            logger.error("%s: the browser capture failed (%s); not stored, explored again next run. Stopping: "
+                         "keep the display on and the capture window visible", stop_id, error)
             return "failed"
         except CotralMaintenanceError as error:
             logger.warning("%s: %s; not stored, explored again next run", stop_id, error)

@@ -141,3 +141,25 @@ def test_a_view_never_covered_is_a_capture_error(server, monkeypatch):
 
     with pytest.raises(CaptureError, match="do not cover"):
         BrowserViews(server).photo("pano", 10, 40, 0, 400, 400)
+
+
+def test_the_capture_server_keeps_the_display_awake_while_it_runs(monkeypatch):
+    from cotral_maintenance.browser import server as server_module
+    started = []
+
+    class Awake:
+        def __init__(self, command):
+            started.append(command)
+            self.stopped = False
+
+        def terminate(self):
+            started.append("terminated")
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(server_module.shutil, "which", lambda name: "/usr/bin/caffeinate")
+    monkeypatch.setattr(server_module.subprocess, "Popen", Awake)
+    with CaptureServer(port=0):
+        assert started[0][:2] == ["caffeinate", "-d"]
+    assert started[-1] == "terminated"

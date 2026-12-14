@@ -33,9 +33,10 @@ SECOND_VIEW_FOV = 30.0
 NEW_ANGLE_DEG = 15.0
 PAST_M = 10.0
 PAST_BIG_M = 20.0
-BIG_OBSTRUCTION_M = 8.0
+BIG_OBSTRUCTION_M = 6.0
 MAX_PAST_VIEWS = 4
 SITE_SAME_M = 10.0
+SAME_VIEW_DEG = 3.0
 RING_START_M = {"osm": 25.0, "places": 50.0, "gtfs": 50.0}
 RING_STEP_M = 25.0
 RING_GROWTH = 0.3
@@ -67,6 +68,9 @@ MAX_SCAN_TILES = 350
 IMAGE_SIZE = (640, 640)
 SWEEP_FOV = 110.0
 SWEEP_TURNS = {"ahead": 50.0, "behind": 130.0}
+FAR_SIDE_M = 6.0
+FAR_SIDE_FOV = 75.0
+FAR_SIDE_TURNS = {"ahead": 40.0, "behind": 140.0}
 MAX_TILES = 60
 FREE_TILES = 100000
 SCAN_HITS_FREE = 6
@@ -595,6 +599,14 @@ class Session:
             raise ToolError(f"all {EXPLORE_IMAGES} images are used; you can still mark and confirm on the photos you "
                             "have")
 
+    def _wide_view(self, pano: Panorama, along: float, facing: str,
+                   travel: float | None = None) -> tuple[float, float]:
+        _, offset, _ = self.world.path.locate(self._xy(pano))
+        far = SIDEWALK_M - offset > FAR_SIDE_M
+        turn = (FAR_SIDE_TURNS if far else SWEEP_TURNS)[facing]
+        base = self._travel_bearing(along) if travel is None else travel
+        return (base + turn) % 360, FAR_SIDE_FOV if far else SWEEP_FOV
+
     def _travel_bearing(self, along: float) -> float:
         a = self.world.path.point(along - BEARING_SPAN_M)
         b = self.world.path.point(along + BEARING_SPAN_M)
@@ -621,7 +633,7 @@ class Session:
             self._refuse_nothing_new(camera, at_m)
         self.sweeps += 1
         self.aimed += 1
-        return self._shoot(pano, heading, SWEEP_FOV, 0.0, f"sweep_{f}", along=along, shot=self.sweeps)
+        return self._shoot(pano, heading, camera.fov, 0.0, f"sweep_{f}", along=along, shot=self.sweeps)
 
     def _sweep_options(self, at_m: float, facing: str | None, scan: str | None) -> tuple[list[tuple], ToolError | None]:
         outward = "behind" if at_m < 0 else "ahead"
@@ -636,8 +648,8 @@ class Session:
                 error = error or e
                 continue
             along = self.world.path.along_near(self._xy(pano), stand, 30.0)
-            heading = (self._travel_bearing(along) + SWEEP_TURNS[f]) % 360
-            camera = Camera(self._xy(pano), heading, SWEEP_FOV, 0.0, *IMAGE_SIZE)
+            heading, fov = self._wide_view(pano, along, f)
+            camera = Camera(self._xy(pano), heading, fov, 0.0, *IMAGE_SIZE)
             gain = self._gain(camera, along, pano.pano_id)
             near = sum(1 for i in gain if abs(self.cells[i] - at_m) <= SWEEP_TARGET_M)
             options.append((target in gain, bool(gain), near > 0, -len(options), f, pano, along, heading, camera,
@@ -715,7 +727,7 @@ class Session:
             raise ToolError(f"a sweep at {_m(at_m)} would show no right-hand sidewalk within {CLOSE_M:.0f} m")
         lo, hi = sorted((self.cells[shown[0]], self.cells[shown[-1]]))
         mid = self._sidewalk[shown[len(shown) // 2]]
-        earlier = [q.index for q in self.photos if q.fov == SWEEP_FOV and self._camera(q).column_of(mid) is not None]
+        earlier = [q.index for q in self.photos if _is_wide(q) and self._camera(q).column_of(mid) is not None]
         raise ToolError(f"a sweep at {_m(at_m)} would show nothing new: the sidewalk from {_m(lo)} to {_m(hi)} is "
                         f"already seen close from every side it can be" +
                         (f" (photos {', '.join(map(str, earlier[-3:]))})" if earlier else "") +
@@ -847,8 +859,11 @@ class Session:
             photo.strip = (strip.bearing_of(0.0), strip.fov)
         navy = []
         if self.free_images:
+            cover = [c for pc in pieces for c in pc["cover"]]
             for s in navy_spots(image):
                 if strip.elevation_of(s.top) < NAVY_TOP_MIN_DEG or strip.elevation_of(s.y) > NAVY_CENTRE_MAX_DEG:
+                    continue
+                if any(angle_diff(strip.bearing_of(s.x), b0) % 360 <= width for b0, width in cover):
                     continue
                 spot = [strip.bearing_of(s.x), strip.elevation_of(s.y), NAVY_SCORE]
                 if not any(abs(angle_diff(spot[0], h[0])) <= SCAN_SAME_DEG
@@ -961,7 +976,7 @@ class Session:
         lo_limit, hi_limit = self.world.limits
         lines: list[str] = []
         shots: list[Photo] = []
-        done = {(q.pano_id, q.toward.rsplit("_", 1)[-1]) for q in self.photos if q.fov == SWEEP_FOV}
+        done = {(q.pano_id, q.toward.rsplit("_", 1)[-1]) for q in self.photos if _is_wide(q)}
         for site in sorted((s for s in self.sites if not s["done"]),
                            key=lambda s: abs((s["lo"] + s["hi"]) / 2 - start)):
             if not (ring_lo <= site["hi"] and site["lo"] <= ring_hi):
@@ -985,9 +1000,9 @@ class Session:
                 if (pano.pano_id, facing) in done:
                     continue
                 along = self.world.path.along_near(self._xy(pano), at, 20.0)
-                heading = (self._travel_bearing(along) + SWEEP_TURNS[facing]) % 360
+                heading, fov = self._wide_view(pano, along, facing)
                 self.sweeps += 1
-                shot = self._shoot(pano, heading, SWEEP_FOV, 0.0, f"sweep_{facing}", along=along, shot=self.sweeps)
+                shot = self._shoot(pano, heading, fov, 0.0, f"sweep_{facing}", along=along, shot=self.sweeps)
                 done.add((pano.pano_id, facing))
                 taken.append(shot)
             if taken:
@@ -1107,6 +1122,12 @@ class Session:
         try:
             pano = self._other_viewpoint(c, target, {view.pano_id})
             heading, fov = self._frame_sight_line(self._camera(view).position, bearing, target, pano)
+            same = self._same_view(pano, heading)
+            if same is not None:
+                c.status = "spotted"
+                return (f"JUDGED by the confirmer: {self._heard(checklist)}: it could be a stop seen badly from here, "
+                        f"but the view from the other panorama is PHOTO {same.index}, already taken. Candidate "
+                        f"{c.index} stays open.")
             second = self._narrow(pano, heading, 0.0, fov, "look_from",
                                   along=self.world.path.along_near(self._xy(pano), c.along, 60.0))
         except ToolError as error:
@@ -1125,7 +1146,11 @@ class Session:
             here = self._xy(pano)
             d = max(math.dist(here, target), 1.0)
             fov = max(ZOOM_FOV[0], min(ZOOM_FOV[1], 2 * math.degrees(math.atan(SECOND_VIEW_SPAN_M / d))))
-            third = self._narrow(pano, compass(target[0] - here[0], target[1] - here[1]), 0.0, fov, "look_from",
+            heading = compass(target[0] - here[0], target[1] - here[1])
+            same = self._same_view(pano, heading)
+            if same is not None:
+                return text + f"\nStill unsure; the view from a different angle is PHOTO {same.index}, already taken."
+            third = self._narrow(pano, heading, 0.0, fov, "look_from",
                                  along=self.world.path.along_near(here, c.along, 60.0))
         except (ToolError, CotralMaintenanceError) as error:
             return text + f"\nStill unsure, but no view from a different angle could be taken ({error})."
@@ -1176,9 +1201,9 @@ class Session:
                 continue
             along = self.world.path.along_near(self._xy(pano), wanted, 20.0)
             a, b = self.world.path.point(along + chord[0]), self.world.path.point(along + chord[1])
-            heading = (compass(b[0] - a[0], b[1] - a[1]) + SWEEP_TURNS[facing]) % 360
+            heading, fov = self._wide_view(pano, along, facing, compass(b[0] - a[0], b[1] - a[1]))
             self.sweeps += 1
-            shot = self._shoot(pano, heading, SWEEP_FOV, 0.0, f"sweep_{facing}", along=along, shot=self.sweeps)
+            shot = self._shoot(pano, heading, fov, 0.0, f"sweep_{facing}", along=along, shot=self.sweeps)
             done.add((pano.pano_id, shot.toward))
             shots.append(shot)
         return corner, shots
@@ -1200,6 +1225,10 @@ class Session:
         paid = (f"{p.tiles} tile{'s' if p.tiles != 1 else ''} ({self.max_tiles - len(self.tiles_paid)} left)"
                 if p.source == "tiles" else "1 Static image (no tiles left)")
         return f"heading {p.heading:.0f}°, pitch {p.pitch:.0f}°, fov {p.fov:.0f}°, {p.width}x{p.height}, cost {paid}"
+
+    def _same_view(self, pano: Panorama, heading: float) -> Photo | None:
+        return next((q for q in self.photos if q.toward == "look_from" and q.pano_id == pano.pano_id
+                     and abs(angle_diff(q.heading, heading)) <= SAME_VIEW_DEG), None)
 
     def _new_angle(self, c: Candidate, target, used: set[str]) -> Panorama:
         seen = [compass(target[0] - self._xy(p)[0], target[1] - self._xy(p)[1])
@@ -1259,7 +1288,7 @@ class Session:
             if options:
                 *_, f, pano, along, heading, camera, gain = options[0]
                 self._spend()
-                shots.append((self._shoot(pano, heading, SWEEP_FOV, 0.0, f"opening_{facing}", along=along),
+                shots.append((self._shoot(pano, heading, camera.fov, 0.0, f"opening_{facing}", along=along),
                               f"from the start, {'AHEAD' if facing == 'ahead' else 'BEHIND'}-RIGHT"))
         if not shots:
             raise ToolError("no panorama near the start")
@@ -1288,7 +1317,7 @@ class Session:
                 continue
             *_, f, pano, along, heading, camera, gain = max(options, key=lambda o: o[:4])
             self._spend()
-            photo = self._shoot(pano, heading, SWEEP_FOV, 0.0, f"opening_{f}", along=along)
+            photo = self._shoot(pano, heading, camera.fov, 0.0, f"opening_{f}", along=along)
             taken.append((photo, f"aimed at {_m(at)}: {label}"))
             if widens:
                 side = 1 if at >= start else -1
@@ -1850,6 +1879,10 @@ def _frange(lo: float, hi: float, step: float):
 
 STOP_LIKE_WORDS = ("sign", "panel", "pole", "post", "plate", "shelter", "canopy", "bench", "marking", "bus", "stop",
                    "fermata", "waiting", "timetable", "board", "lay-by", "layby", "zig")
+
+
+def _is_wide(p: Photo) -> bool:
+    return p.toward.startswith(("sweep_", "opening_"))
 
 
 def could_be_stop(a: dict) -> bool:

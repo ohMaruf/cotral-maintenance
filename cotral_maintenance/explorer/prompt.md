@@ -40,7 +40,8 @@ Two budgets: 20 wide images for looking broadly (the two opening ones and the ha
 and 60 tiles for close views (a zoom or look_from costs about 2-4). Marking, the map and other scans are free.
 - POINTS on photos (zoom, mark_*) are x, y on a 0-1000 grid over the photo: (0, 0) top left, (1000, 1000)
   bottom right, (500, 500) the centre, whatever the photo's size.
-- sweep(at_m) is how you look broadly: one wide photo (fov 110) of the right-hand sidewalk around at_m, from a
+- sweep(at_m) is how you look broadly: one wide photo (fov 110; fov 75 when the panorama is across the road from
+  the right-hand sidewalk, so the far side looks bigger) of the right-hand sidewalk around at_m, from a
   panorama about 15 m before it, so that stretch is close and in front of the camera. It looks away from the start
   (AHEAD-RIGHT for a + position, BEHIND-RIGHT for a - one), or back towards the start when the stretch is BLOCKED
   from that side. AHEAD-RIGHT looks from straight ahead along the road (left edge) round to just behind straight
@@ -50,7 +51,8 @@ and 60 tiles for close views (a zoom or look_from costs about 2-4). Marking, the
   the right.
 - Only sidewalk seen CLOSE (within about 30 m of a camera) counts as looked at. Farther away a stop sign is a few
   pixels, easily lost against a tree or in blur: "glimpsed" sidewalk still has to be swept close.
-- Something between the camera and the kerb (a tree, a parked van, another sign's pole) can hide a sign. The scan
+- Something taller than a sign between the camera and the kerb (a tree, a parked van, truck or bus, another sign's
+  pole) can hide a sign; a car cannot, the panel stands above its roof. The scan
   says where; that stretch is BLOCKED from one side, and a sweep aimed at it looks from the other side. Near the
   start, the harness also LOOKS PAST it for you: a wide photo from about 10 m before it facing ahead and one from
   about 10 m after it facing back (20 m for a long obstruction such as a bus), each scanned like a sweep.

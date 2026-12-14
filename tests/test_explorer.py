@@ -1689,3 +1689,41 @@ def test_a_begin_sent_again_by_the_agent_cli_is_not_a_turn(session):
     text, images = gate("begin", {})
     again, again_images = gate("begin", {})
     assert again == text and again_images == images and gate.turns == 1 and gate.stalled == 0
+
+
+def test_a_sweep_from_across_the_road_is_narrower_and_turned_further_along_it(session):
+    from dataclasses import replace
+    near = session.world.panoramas[5]
+    lat, lon = session.world.latlon(session.world.path.point(near.along, -3.0))
+    far = replace(near, lat=lat, lon=lon, offset=-3.0)
+    travel = session._travel_bearing(near.along)
+    assert session._wide_view(near, near.along, "ahead") == (pytest.approx((travel + 50) % 360), 110.0)
+    assert session._wide_view(far, near.along, "ahead") == (pytest.approx((travel + 40) % 360), 75.0)
+    assert session._wide_view(far, near.along, "behind") == (pytest.approx((travel + 140) % 360), 75.0)
+
+
+def test_navy_inside_something_that_blocks_the_kerb_is_not_zoomed(tmp_path):
+    s = free_scanning_session(tmp_path, FakeScanner(cover_photos={1}))
+    s.begin()
+    assert s.scans[0]["navy"] == []
+
+
+def test_a_second_view_already_taken_is_not_taken_again(session):
+    session.tile_source = FakeTiles()
+    spot_and_confirm(session, could_be_stop_from_another_angle="yes")
+    zoom = session.photos[-3]
+    before = len(session.photos)
+    result = session.zoom(zoom.parent, *at(session, zoom.parent, 520, 330))
+    assert "already taken" in result.text and len(session.photos) == before + 1
+
+
+def test_a_parked_bus_is_looked_past_from_20_m(tmp_path):
+    session = scanning_session(tmp_path, FakeScanner())
+    session.begin()
+    session._add_site("blocked", 20.0, 28.0, "a bus")
+    for i, a in enumerate(session.cells):
+        if 20.0 <= a <= 28.0:
+            session.state[i] = "blocked"
+    _, shown = session._look_past()
+    assert [p.along for p in shown if p.toward == "sweep_behind"] == [pytest.approx(48.0, abs=6)]
+    assert any(p.toward.endswith("ahead") and p.along == pytest.approx(0.0, abs=6) for p in session.photos)

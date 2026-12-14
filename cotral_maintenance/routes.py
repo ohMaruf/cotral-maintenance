@@ -7,6 +7,7 @@ from pathlib import Path
 from .geo import distance_m
 
 LatLon = tuple[float, float]
+FILL_STEP_M = 50.0
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,19 @@ def load_shapes(gtfs_dir: Path, shape_ids: Collection[str]) -> dict[str, list[La
     return {k: [(lat, lon) for _, lat, lon in sorted(v)] for k, v in points.items()}
 
 
+def _filled(points: list[LatLon], longer_than_m: float) -> list[LatLon]:
+    out = points[:1]
+    for a, b in zip(points, points[1:]):
+        length = distance_m(*a, *b)
+        if length > longer_than_m:
+            n = int(length // FILL_STEP_M)
+            out.extend((a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(1, n))
+        out.append(b)
+    return out
+
+
 def clip(points: list[LatLon], lat: float, lon: float, reach_m: float) -> list[LatLon]:
+    points = _filled(points, reach_m)
     nearest = min(range(len(points)), key=lambda i: distance_m(lat, lon, *points[i]))
     lo = hi = nearest
     run = 0.0

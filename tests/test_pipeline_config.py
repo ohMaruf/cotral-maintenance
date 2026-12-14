@@ -28,6 +28,8 @@ def test_shipped_profiles_load():
     assert claude.scorer.dialect in SCORER_DIALECTS
     gemini = load_profile(paths, "gemini-hydrogen")
     assert gemini.explorer.dialect == "agy" and gemini.explorer.server.kind == "none"
+    luna = load_profile(paths, "codex-luna")
+    assert (luna.explorer.dialect, luna.explorer.model, luna.explorer.server.kind) == ("codex", "gpt-6-luna", "none")
     local = load_profile(paths, "local-gguf")
     assert local.explorer.concurrency == 1 and local.explorer.dialect == "llamacpp"  # inherited, then overridden
     assert local.scorer.dialect == "llamacpp-systemone" and local.scorer.server.binary.endswith(

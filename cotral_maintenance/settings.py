@@ -120,7 +120,7 @@ class Profile:
     scorer: ModelSpec
 
 
-EXPLORER_DIALECTS = ("llamacpp", "strict", "claude-code", "agy")
+EXPLORER_DIALECTS = ("llamacpp", "strict", "claude-code", "agy", "codex")
 SCORER_DIALECTS = ("llamacpp-readout", "systemone", "llamacpp-systemone")
 
 

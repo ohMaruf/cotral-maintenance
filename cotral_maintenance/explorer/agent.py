@@ -167,6 +167,73 @@ def _last_event(stdout: str, wanted: Callable[[dict], bool]) -> dict | None:
     return None
 
 
+def _codex_command(model: str, instructions: str, cwd: Path, extra: list[str] = ()) -> list[str]:
+    return ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
+            "-s", "read-only", "-m", model, "-c", f"model_reasoning_effort={json.dumps(EFFORT)}",
+            "-c", f"developer_instructions={json.dumps(instructions)}", "-C", str(cwd), *extra]
+
+
+def _codex_failure(entry: dict | None) -> str | None:
+    if entry is not None and entry.get("type") == "turn.completed":
+        return None
+    error = (entry or {}).get("error") or {}
+    return str((entry or {}).get("message") or error.get("message") or "no result")
+
+
+def _codex_answer(stdout: str) -> str | None:
+    item = (_last_event(stdout, lambda e: e.get("type") == "item.completed"
+                        and (e.get("item") or {}).get("type") == "agent_message") or {}).get("item") or {}
+    return item.get("text")
+
+
+class CodexClient:
+    dialect = "strict"
+
+    def __init__(self, model: str) -> None:
+        self.model = model
+        self.fatal: str | None = None
+        self.root = Path(tempfile.mkdtemp(prefix="cotral-codex-"))
+
+    def complete(self, messages: list[dict], tools: list[dict], slot, seed: int, template=None):
+        if self.fatal:
+            return 0, self.fatal, 0.0
+        system, parts = _flatten(messages)
+        folder = Path(tempfile.mkdtemp(dir=self.root))
+        lines, images = [], []
+        for part in parts:
+            if part["type"] == "text":
+                lines.append(part["text"])
+                continue
+            data, ext = _data_bytes(part["image_url"]["url"])
+            path = folder / f"image_{len(images) + 1}.{ext}"
+            path.write_bytes(data)
+            images.append(f"--image={path}")
+            lines.append(f"[image {len(images)}]")
+        command = _codex_command(self.model, system or "Answer the request about the attached images.", folder,
+                                 images)
+        started = time.monotonic()
+        try:
+            run = subprocess.run(command, input="\n".join(lines), capture_output=True, text=True, env=child_env(),
+                                 timeout=VISION_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            return 0, "timed out", time.monotonic() - started
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        seconds = time.monotonic() - started
+        final = _last_event(run.stdout, lambda e: e.get("type") in ("turn.completed", "turn.failed", "error"))
+        failure = _codex_failure(final)
+        answer = _codex_answer(run.stdout)
+        if failure or answer is None:
+            detail = (failure or run.stderr or run.stdout)[-500:]
+            if _limited(detail):
+                self.fatal = f"codex: {detail.strip()}"
+            return 0, f"codex exec failed (exit {run.returncode}): {detail}", seconds
+        return 200, {"choices": [{"message": {"content": answer}}]}, seconds
+
+    def close(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
 def _agy_workspace(root: Path, agent: str, description: str, body: str, server: str | None = None,
                    url: str | None = None, tools: list[str] = ()) -> None:
     agents = root / ".agents" / "agents"
@@ -362,7 +429,8 @@ class ClaudeCodeBackend:
     def prepare(self, model: str, prompt: str, task: str, url: str, max_turns: int, work: Path,
                 cwd: Path) -> tuple[list[str], Path]:
         config = work / "mcp.json"
-        config.write_text(json.dumps({"mcpServers": {"explorer": {"type": "http", "url": url}}}))
+        config.write_text(json.dumps({"mcpServers": {"explorer": {"type": "http", "url": url,
+                                                                  "timeout": MCP_TOOL_TIMEOUT_S * 1000}}}))
         return ["claude", "-p", "--model", model, "--effort", EFFORT, "--mcp-config", str(config),
                 "--strict-mcp-config", "--setting-sources", "", "--tools", "", "--allowedTools", f"{self.PREFIX}*",
                 "--no-session-persistence", "--output-format", "stream-json", "--verbose",
@@ -463,7 +531,49 @@ class AgyBackend:
             shutil.rmtree(self.root, ignore_errors=True)
 
 
-BACKENDS = {"claude-code": ClaudeCodeBackend, "agy": AgyBackend}
+class CodexBackend:
+    SERVER = "explorer"
+
+    def version(self) -> str:
+        return _version(["codex", "--version"])
+
+    def vision(self, model: str, cwd: Path) -> CodexClient:
+        return CodexClient(model)
+
+    def deliver(self, text: str, images: list[Path]) -> list:
+        return [text, *(_jpeg(p) for p in images)]
+
+    def prepare(self, model: str, prompt: str, task: str, url: str, max_turns: int, work: Path,
+                cwd: Path) -> tuple[list[str], Path]:
+        server = f"mcp_servers.{self.SERVER}"
+        return _codex_command(model, prompt, work, [
+            "-c", f"{server}.url={json.dumps(url)}", "-c", f"{server}.tool_timeout_sec={MCP_TOOL_TIMEOUT_S}",
+            "-c", f"{server}.startup_timeout_sec=30", task]), work
+
+    def lines(self, entry: dict, turn: int) -> list[dict]:
+        item = entry.get("item") or {}
+        kind = item.get("type")
+        if entry.get("type") == "item.started" and kind == "mcp_tool_call" and item.get("server") == self.SERVER:
+            arguments = item.get("arguments")
+            return [{"turn": turn, "finish": "tool_calls", "tool_calls": [{
+                "name": item.get("tool"),
+                "arguments": arguments if isinstance(arguments, str) else json.dumps(arguments or {})}]}]
+        if entry.get("type") != "item.completed":
+            return []
+        if kind == "agent_message" and item.get("text"):
+            return [{"turn": turn, "finish": "stop", "content": item["text"]}]
+        if kind == "reasoning" and item.get("text"):
+            return [{"turn": turn, "finish": None, "reasoning": item["text"]}]
+        return []
+
+    def failure(self, entry: dict | None) -> str | None:
+        return _codex_failure(entry)
+
+    def is_result(self, entry: dict) -> bool:
+        return entry.get("type") in ("turn.completed", "turn.failed", "error")
+
+
+BACKENDS = {"claude-code": ClaudeCodeBackend, "agy": AgyBackend, "codex": CodexBackend}
 
 
 def cli_version(dialect: str) -> str:

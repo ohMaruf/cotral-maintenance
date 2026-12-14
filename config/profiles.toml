@@ -60,6 +60,15 @@ dialect = "agy"
 model = "gemini-4-hydrogen-low"
 
 
+[profiles.codex-luna]
+description = "Codex CLI subscription: GPT-6 Luna (low) explores, confirms and scans; Imajev-4B MLX scorer on the Mac"
+inherit = "claude-haiku"
+
+[profiles.codex-luna.explorer]
+dialect = "codex"
+model = "gpt-6-luna"
+
+
 [profiles.remote]
 description = "Linux + NVIDIA 16 GB (CUDA): Qwen3.8-27B UD-Q2_K_XL explorer, H2O Lightning 4B scorer, both on llama.cpp"
 

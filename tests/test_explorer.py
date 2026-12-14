@@ -325,6 +325,64 @@ def test_sidewalk_behind_something_is_blocked_and_the_next_sweep_looks_from_the_
     assert state_at(session, 40) == "seen_close"
 
 
+def test_a_blocked_stretch_is_looked_past_from_before_it_facing_ahead_and_after_it_facing_back(tmp_path):
+    session = scanning_session(tmp_path, FakeScanner(cover_photos={3}))
+    session.begin()
+    result = session.sweep(at_m=40)
+    site = session.sites[0]
+    past = [p for p in session.photos[3:] if p.fov == 110.0]
+    assert "LOOK PAST" in result.text and site["kind"] == "blocked" and site["done"]
+    far = 20.0 if site["hi"] - site["lo"] > 8.0 else 10.0
+    ahead = [p for p in session.photos if p.fov == 110.0 and p.toward.endswith("ahead")
+             and p.along == pytest.approx(site["lo"] - far, abs=6)]
+    behind = [p for p in past if p.toward == "sweep_behind" and p.along == pytest.approx(site["hi"] + far, abs=6)]
+    assert ahead and behind
+    assert {p.index for p in past} <= {x["photo"] for x in session.scans}
+
+
+def test_looking_past_never_repeats_a_wide_view_already_taken(tmp_path):
+    session = scanning_session(tmp_path, FakeScanner(cover_photos={3}))
+    session.begin()
+    session.sweep(at_m=40)
+    views = [(p.pano_id, p.toward.rsplit("_", 1)[-1]) for p in session.photos if p.fov == 110.0]
+    assert len(views) == len(set(views))
+
+
+def test_a_small_obstruction_is_looked_past_from_10_m(tmp_path):
+    session = scanning_session(tmp_path, FakeScanner())
+    session.begin()
+    session._add_site("blocked", 20.0, 26.0, "a van")
+    for i, a in enumerate(session.cells):
+        if 20.0 <= a <= 26.0:
+            session.state[i] = "blocked"
+    lines, shown = session._look_past()
+    alongs = sorted(p.along for p in shown if p.fov == 110.0)
+    assert alongs[0] == pytest.approx(10.0, abs=6) and alongs[-1] == pytest.approx(36.0, abs=6)
+
+
+def test_a_shelter_is_not_zoomed_on_but_the_sidewalk_around_it_is_looked_at_from_both_sides(tmp_path):
+    class ShelterScanner(FakeScanner):
+        def __call__(self, piece):
+            reply = super().__call__(piece)
+            if len(self.seen) == 1:
+                reply.shelters = [(500.0, 600.0)]
+            return reply
+
+    session = scanning_session(tmp_path, ShelterScanner())
+    result = session.begin()
+    site = next(s for s in session.sites if s["kind"] == "shelter")
+    assert "a bus shelter at about" in result.text and "looked around the bus shelter" in result.text
+    assert not [p for p in session.photos if p.toward == "zoom"]
+    past = [p for p in session.photos[2:] if p.fov == 110.0]
+    assert past and all(abs(p.along - site["lo"]) == pytest.approx(10.0, abs=6) for p in past)
+
+
+def test_the_scanner_reports_shelters():
+    from cotral_maintenance.explorer.llm import parse_scan
+    reply = parse_scan('{"signs": [], "cover": [], "shelters": [{"x": 420, "y": 610}, [10, 20]]}')
+    assert reply.shelters == [(420.0, 610.0), (10.0, 20.0)]
+
+
 def test_the_state_names_no_most_likely_stretch(session):
     assert "most likely" not in session.begin().text
 

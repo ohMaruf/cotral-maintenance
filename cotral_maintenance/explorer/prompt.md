@@ -51,12 +51,16 @@ and 60 tiles for close views (a zoom or look_from costs about 2-4). Marking, the
 - Only sidewalk seen CLOSE (within about 30 m of a camera) counts as looked at. Farther away a stop sign is a few
   pixels, easily lost against a tree or in blur: "glimpsed" sidewalk still has to be swept close.
 - Something between the camera and the kerb (a tree, a parked van, another sign's pole) can hide a sign. The scan
-  says where; that stretch is BLOCKED from one side, and a sweep aimed at it looks from the other side.
+  says where; that stretch is BLOCKED from one side, and a sweep aimed at it looks from the other side. Near the
+  start, the harness also LOOKS PAST it for you: a wide photo from about 10 m before it facing ahead and one from
+  about 10 m after it facing back (20 m for a long obstruction such as a bus), each scanned like a sweep.
 - A BUS, coach or minibus standing at the kerb is a strong clue: buses wait at stops, so its sign is often right
   beside or behind it, hidden by the bus. Never move on from a parked bus without seeing past it from other
   angles: zoom on any pole or panel showing above, before or after it, mark it (or the bus) and look_from
-  panoramas before AND after it, and sweep that stretch from the other side. A pole half-seen past a bus's end
-  is worth a tight zoom from each of those panoramas.
+  panoramas before AND after it. A pole half-seen past a bus's end is worth a tight zoom from each of those
+  panoramas.
+- A bus SHELTER is a hint, not proof: the stop's sign stands near it. When the scan sees one, the harness looks
+  at the sidewalk around it from both sides; look for the sign there rather than zooming on the shelter itself.
 - The SEARCH RING: sweeps aim within a distance of the start that starts at 25 m (OpenStreetMap start) or 50 m
   (others) and widens every 2 sweeps, ahead and behind alike, faster the wider it is (by 30%, at least 25 m), up to 600 m.
   One side reaches at most 50 m beyond what the other side has been swept, so the search grows on both sides
@@ -81,7 +85,8 @@ and 60 tiles for close views (a zoom or look_from costs about 2-4). Marking, the
   just to check, and never on guessed points: if nothing stop-like is visible, sweep elsewhere. From far away a
   stop sign is only a few pixels: the zoom decides. Every
   zoom is judged at once by an independent confirmer; if what you zoomed on could be a stop seen badly, the
-  harness also looks at it from another panorama. A stop it finds becomes a CONFIRMED candidate: submit it.
+  harness also looks at it from another panorama, and if still unsure, once more from a clearly different angle.
+  A stop it finds becomes a CONFIRMED candidate: submit it.
 - look_from(candidate) changes the viewpoint: the same kind of close-up of a candidate, from another panorama.
   Use it when you can't see a candidate clearly from where you are: a sign seen edge on, half hidden by a tree
   or a van, too far or blurry. By default it looks from before the candidate in the direction of travel.

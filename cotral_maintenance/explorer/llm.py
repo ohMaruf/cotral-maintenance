@@ -412,12 +412,14 @@ SCAN_PROMPT = ("PHOTO: a street-level photo of a roadside. 1) Where is a Cotral 
                "2) Where does something stand in front of the roadside, between the camera and where a "
                "sign pole would stand, big enough to hide a sign: a tree or its foliage, a hedge or bush, a parked "
                "van, truck or bus, a kiosk, another sign or its pole? Only what stands between the camera and the kerb: a "
-               "wall, fence, hedge or building BEHIND the sidewalk hides nothing. Reply with JSON only: "
-               '{"signs": [{"x": X, "y": Y, "score": S}, ...], "cover": [[X_FROM, X_TO], ...]} with X, Y the centre of '
-               "each sign, S its score, and X_FROM, X_TO the left and right edges of each thing in front, on a "
-               "0-1000 grid of the photo (0,0 "
+               "wall, fence, hedge or building BEHIND the sidewalk hides nothing. "
+               "3) Where is a bus shelter: a roofed waiting structure at the roadside, often glass or a curved "
+               "canopy, with or without a bench? Reply with JSON only: "
+               '{"signs": [{"x": X, "y": Y, "score": S}, ...], "cover": [[X_FROM, X_TO], ...], '
+               '"shelters": [{"x": X, "y": Y}, ...]} with X, Y the centre of each sign or shelter, S its score, and '
+               "X_FROM, X_TO the left and right edges of each thing in front, on a 0-1000 grid of the photo (0,0 "
                'top left, 1000,1000 bottom right); "signs": [] when there is no sign; "cover": [] when nothing could '
-               "hide one.")
+               'hide one; "shelters": [] when there is no shelter.')
 
 
 class LlmScanner:
@@ -477,7 +479,13 @@ def parse_scan(text: str) -> ScanReply | None:
             signs.append(sign)
     if listed and not signs:
         return None
-    return ScanReply(signs, cover)
+    shelters = []
+    for h in j.get("shelters") if isinstance(j.get("shelters"), list) else []:
+        x, y = ((_number(h.get("x")), _number(h.get("y"))) if isinstance(h, dict)
+                else (_number(h[0]), _number(h[1])) if isinstance(h, (list, tuple)) and len(h) >= 2 else (None, None))
+        if x is not None and y is not None:
+            shelters.append((_on_grid(x), _on_grid(y)))
+    return ScanReply(signs, cover, shelters)
 
 
 def _cover(value) -> list[tuple[float, float]]:

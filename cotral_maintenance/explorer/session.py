@@ -31,6 +31,11 @@ SECOND_VIEW_SPAN_M = 3.0
 SECOND_VIEW_RANGE = (0.6, 1.6)
 SECOND_VIEW_FOV = 30.0
 NEW_ANGLE_DEG = 15.0
+PAST_M = 10.0
+PAST_BIG_M = 20.0
+BIG_OBSTRUCTION_M = 8.0
+MAX_PAST_VIEWS = 4
+SITE_SAME_M = 10.0
 RING_START_M = {"osm": 25.0, "places": 50.0, "gtfs": 50.0}
 RING_STEP_M = 25.0
 RING_GROWTH = 0.3
@@ -112,6 +117,7 @@ FetchImage = Callable[[str, float, float, float, int, int], bytes]
 class ScanReply:
     signs: list[tuple[float, ...]] = field(default_factory=list)
     cover: list[tuple[float, float]] = field(default_factory=list)
+    shelters: list[tuple[float, float]] = field(default_factory=list)
 
 
 Scanner = Callable[[Path], ScanReply | None]
@@ -209,6 +215,8 @@ class Session:
         self.photos: list[Photo] = []
         self.candidates: list[Candidate] = []
         self.sweeps = 0
+        self.sites: list[dict] = []
+        self.following = False
         self.confirms = 0
         self.calls = 0
         self.judged: set[int] = set()
@@ -252,10 +260,11 @@ class Session:
             from .aerial import caption
             parts.append(caption(self.world))
         shots, scanned, found = self._opening()
+        past, past_shown = self._look_past()
         text = "\n\n".join([*parts, *(self._opening_caption(p, label) for p, label in shots), *scanned,
-                             self._state()])
+                             *(["\n".join(past)] if past else []), self._state()])
         images = (([self.aerial] if self.aerial is not None else []) + [self._file(p) for p, _ in shots]
-                  + [self._file(q) for q in found])
+                  + [self._file(q) for q in found + past_shown])
         return self._log("begin", {}, ToolResult(text, images))
 
     def sweep(self, at_m: float, facing: str | None = None, scan: str | None = None) -> ToolResult:
@@ -274,8 +283,9 @@ class Session:
         for p in (photo, *extra):
             self._mark_seen_close(p)
         self._note_searched([photo, *extra])
-        text = "\n".join([*lines, *scanned]) + "\n\n" + self._state()
-        return self._log("sweep", args, ToolResult(text, [self._file(q) for q in [photo, *extra, *found]]))
+        past, past_shown = self._look_past()
+        text = "\n".join([*lines, *scanned, *past]) + "\n\n" + self._state()
+        return self._log("sweep", args, ToolResult(text, [self._file(q) for q in [photo, *extra, *found, *past_shown]]))
 
     def zoom(self, photo: int, x: float, y: float, fov: float = DEFAULT_ZOOM_FOV, what: str | None = None) -> ToolResult:
         args = {"photo": photo, "x": x, "y": y, "fov": fov, "what": what}
@@ -806,10 +816,12 @@ class Session:
             image.crop((left, 0, right, strip.height)).save(file, quality=92)
             answer = self.scanner(file)
             piece = {"file": str(file.relative_to(self.run_dir)), "left": left, "width": right - left, "hits": [],
-                     "cover": [], "failed": answer is None}
+                     "cover": [], "shelters": [], "failed": answer is None}
             if answer is None:
                 failed += 1
                 answer = ScanReply()
+            for sx, _ in answer.shelters:
+                piece["shelters"].append(strip.bearing_of(left + sx / GRID * (right - left)))
             for sx, sy, *score in answer.signs:
                 px = left + sx / GRID * (right - left)
                 py = sy / GRID * strip.height
@@ -850,6 +862,7 @@ class Session:
                                                          photo.cover) if close and hid]
         blocked = (f" Something in front of the roadside could hide a sign pole at {', '.join(self._stretches(covered))}"
                    f": from this side that sidewalk is blocked." if covered else "")
+        shelter_notes = self._note_sites(photo, camera, covered, [b for pc in pieces for b in pc["shelters"]])
         if failed:
             blocked += (f" The scan got no answer on {failed} of {len(pieces)} pieces: this photo counts as seen close "
                         f"only where a sign would look clear in the photo itself.")
@@ -882,6 +895,7 @@ class Session:
             notes.append(f"SCAN of photo {photo.index}: sign-like things that do not look like a bus stop sign, not "
                          f"zoomed on: " + ", ".join(f"at {where(b, e)}" for b, e, _ in unlike)
                          + ". Zoom on one yourself only if it looks like a stop to you.")
+        notes += shelter_notes
         if not kept:
             return "\n".join([f"SCAN of photo {photo.index}: no stop sign found in its sidewalk "
                               f"{SCAN_RANGE_M[0]:.0f}-{SCAN_RANGE_M[1]:.0f} m away at 4x resolution. That does not "
@@ -906,6 +920,89 @@ class Session:
         if blocked:
             lines.append(f"SCAN of photo {photo.index}:" + blocked)
         return "\n".join(lines + notes), shown
+
+    def _note_sites(self, photo: Photo, camera: Camera, covered: list[int], shelters: list[float]) -> list[str]:
+        if self.following:
+            return []
+        runs: list[list[int]] = []
+        for i in sorted(covered):
+            if runs and i == runs[-1][-1] + 1:
+                runs[-1].append(i)
+            else:
+                runs.append([i])
+        for run in runs:
+            lo, hi = self.cells[run[0]] - CELL_M / 2, self.cells[run[-1]] + CELL_M / 2
+            self._add_site("blocked", lo, hi, f"the stretch {_m(lo)} to {_m(hi)} blocked in photo {photo.index}")
+        notes = []
+        for bearing in shelters:
+            point = ray_to_sidewalk(self.world.path, camera.position, bearing)
+            if point is None:
+                continue
+            along, _, _ = self.world.path.locate(point)
+            if self._add_site("shelter", along, along, f"the bus shelter at {_m(along)} in photo {photo.index}"):
+                notes.append(f"SCAN of photo {photo.index}: a bus shelter at about {_m(along)}. A stop's sign stands "
+                             f"near its shelter, so the harness looks at the sidewalk around it from both sides.")
+        return notes
+
+    def _add_site(self, kind: str, lo: float, hi: float, label: str) -> bool:
+        if any(s["kind"] == kind and abs(s["lo"] - lo) <= SITE_SAME_M and abs(s["hi"] - hi) <= SITE_SAME_M
+               for s in self.sites):
+            return False
+        self.sites.append({"kind": kind, "lo": lo, "hi": hi, "label": label, "done": False})
+        return True
+
+    def _look_past(self) -> tuple[list[str], list[Photo]]:
+        start = self.world.starts[0].along
+        ring_lo, ring_hi = self._ring_span()
+        lo_limit, hi_limit = self.world.limits
+        lines: list[str] = []
+        shots: list[Photo] = []
+        done = {(q.pano_id, q.toward.rsplit("_", 1)[-1]) for q in self.photos if q.fov == SWEEP_FOV}
+        for site in sorted((s for s in self.sites if not s["done"]),
+                           key=lambda s: abs((s["lo"] + s["hi"]) / 2 - start)):
+            if not (ring_lo <= site["hi"] and site["lo"] <= ring_hi):
+                continue
+            cells = [i for i, a in enumerate(self.cells) if site["lo"] <= a <= site["hi"]]
+            if site["kind"] == "blocked" and not any(self.state[i] == "blocked" for i in cells):
+                site["done"] = True
+                continue
+            if len(shots) + 2 > MAX_PAST_VIEWS or self.explore_used + 2 > EXPLORE_IMAGES:
+                break
+            site["done"] = True
+            far = PAST_BIG_M if site["kind"] == "blocked" and site["hi"] - site["lo"] > BIG_OBSTRUCTION_M else PAST_M
+            taken = []
+            for at, facing in ((site["lo"] - far, "ahead"), (site["hi"] + far, "behind")):
+                if not lo_limit <= at <= hi_limit:
+                    continue
+                try:
+                    pano = self._nearest_pano(at, None)
+                except ToolError:
+                    continue
+                if (pano.pano_id, facing) in done:
+                    continue
+                along = self.world.path.along_near(self._xy(pano), at, 20.0)
+                heading = (self._travel_bearing(along) + SWEEP_TURNS[facing]) % 360
+                self.sweeps += 1
+                shot = self._shoot(pano, heading, SWEEP_FOV, 0.0, f"sweep_{facing}", along=along, shot=self.sweeps)
+                done.add((pano.pano_id, facing))
+                taken.append(shot)
+            if taken:
+                what = "around" if site["kind"] == "shelter" else "past what stands in front of"
+                lines.append(f"LOOK PAST: the harness looked {what} {site['label']}, from {far:.0f} m before and "
+                             f"after it:")
+                lines += [self._sweep_caption(q) for q in taken]
+                shots += taken
+        if not shots:
+            return [], []
+        self.following = True
+        try:
+            scanned, found = self._scan_all(shots)
+        finally:
+            self.following = False
+        for q in shots:
+            self._mark_seen_close(q)
+        self._note_searched(shots)
+        return lines + scanned, shots + found
 
     def _note_sighting(self, photo: Photo, bearing: float, source: str, plate: str) -> None:
         point = ray_to_sidewalk(self.world.path, self._camera(photo).position, bearing, -SIDEWALK_M,

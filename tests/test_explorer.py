@@ -181,8 +181,7 @@ def test_begin_takes_two_outward_sweeps_from_the_start(session):
     assert all(p.fov == SWEEP_FOV for p in (ahead, behind))
     assert session.fetched[0][4:] == IMAGE_SIZE
     assert "STOP f1" in result.text and f"{EXPLORE_IMAGES - 2}/{EXPLORE_IMAGES} images" in result.text
-    with pytest.raises(ToolError):
-        session.begin()
+    assert session.begin() is result and len(session.photos) == 2
 
 
 def test_scanned_openings_see_the_sidewalk_close_on_both_sides_of_the_start(tmp_path):
@@ -1676,3 +1675,17 @@ def test_a_scan_strip_that_fails_is_reported_and_begin_goes_on(tmp_path):
     s.tile_source = NoStrip()
     result = s.begin()
     assert result.text.count("its sidewalk could not be rendered") == 2 and len(s.photos) == 2
+
+
+def test_a_begin_sent_again_gets_the_first_result_back(session):
+    first = session.begin()
+    again = session.begin()
+    assert again is first and [e["tool"] for e in session.events].count("begin") == 1
+
+
+def test_a_begin_sent_again_by_the_agent_cli_is_not_a_turn(session):
+    from cotral_maintenance.explorer.agent import Gate
+    gate = Gate(session, [], lambda *a, **k: None, 10, lambda entry: None)
+    text, images = gate("begin", {})
+    again, again_images = gate("begin", {})
+    assert again == text and again_images == images and gate.turns == 1 and gate.stalled == 0

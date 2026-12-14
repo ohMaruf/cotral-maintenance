@@ -39,8 +39,7 @@ TOOL_NAMES = [t["function"]["name"] for t in TOOLS]
 
 
 def child_env() -> dict:
-    return {**{k: v for k, v in os.environ.items() if k not in CHILD_ENV_DROP},
-            "MCP_TOOL_TIMEOUT": str(MCP_TOOL_TIMEOUT_S * 1000)}
+    return {k: v for k, v in os.environ.items() if k not in CHILD_ENV_DROP}
 
 
 def agy_binary() -> str:
@@ -257,6 +256,7 @@ class Gate:
         self.ended: str | None = None
         self.ended_at: float | None = None
         self.fatal: BaseException | None = None
+        self.begun: tuple[str, list[Path]] | None = None
 
     def end(self, reason: str) -> None:
         if self.ended is None:
@@ -268,6 +268,8 @@ class Gate:
             if self.ended is not None:
                 return f"The search is over ({self.ended}). Stop now.", []
             session = self.session
+            if name == "begin" and self.begun is not None:
+                return self.begun
             self.turns += 1
             before = progress(session)
             failed = None
@@ -311,6 +313,8 @@ class Gate:
                          "or do something else.")
             elif self.stalled == STALL_NUDGE:
                 text += "\n\nHARNESS: The last turns changed nothing."
+            if name == "begin" and not failed:
+                self.begun = (text, images)
             return text, images
 
 

@@ -216,6 +216,7 @@ class Session:
         self.candidates: list[Candidate] = []
         self.sweeps = 0
         self.sites: list[dict] = []
+        self.begun: ToolResult | None = None
         self.following = False
         self.confirms = 0
         self.calls = 0
@@ -253,6 +254,8 @@ class Session:
 
 
     def begin(self) -> ToolResult:
+        if self.begun is not None:
+            return self.begun
         if self.photos:
             raise ToolError("begin() was already called")
         parts = [self._briefing()]
@@ -265,7 +268,8 @@ class Session:
                              *(["\n".join(past)] if past else []), self._state()])
         images = (([self.aerial] if self.aerial is not None else []) + [self._file(p) for p, _ in shots]
                   + [self._file(q) for q in found + past_shown])
-        return self._log("begin", {}, ToolResult(text, images))
+        self.begun = self._log("begin", {}, ToolResult(text, images))
+        return self.begun
 
     def sweep(self, at_m: float, facing: str | None = None, scan: str | None = None) -> ToolResult:
         args = {"at_m": at_m, "facing": facing, "scan": scan}

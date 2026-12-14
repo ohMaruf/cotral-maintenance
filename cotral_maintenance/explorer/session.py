@@ -66,6 +66,9 @@ FREE_TILES = 100000
 SCAN_HITS_FREE = 6
 NAVY_SPOTS = 4
 NAVY_SCORE = SCAN_ZOOM_SCORE
+NAVY_TOP_MIN_DEG = -2.0
+NAVY_CENTRE_MAX_DEG = 8.0
+NAVY_SAME_ELEVATION_DEG = 3.0
 ZOOM_SIZE = (512, 512)
 ZOOM_FOV = (5.0, 20.0)
 DEFAULT_ZOOM_FOV = 10.0
@@ -827,10 +830,16 @@ class Session:
             photo.strip = (strip.bearing_of(0.0), strip.fov)
         navy = []
         if self.free_images:
-            for x, y, _ in navy_spots(image)[:NAVY_SPOTS]:
-                spot = [strip.bearing_of(x), strip.elevation_of(y), NAVY_SCORE]
-                if not any(abs(angle_diff(spot[0], h[0])) <= SCAN_SAME_DEG for h in hits):
+            for s in navy_spots(image):
+                if strip.elevation_of(s.top) < NAVY_TOP_MIN_DEG or strip.elevation_of(s.y) > NAVY_CENTRE_MAX_DEG:
+                    continue
+                spot = [strip.bearing_of(s.x), strip.elevation_of(s.y), NAVY_SCORE]
+                if not any(abs(angle_diff(spot[0], h[0])) <= SCAN_SAME_DEG
+                           and abs(spot[1] - h[1]) <= NAVY_SAME_ELEVATION_DEG
+                           and (h in navy or h[2] >= SCAN_ZOOM_SCORE) for h in hits + navy):
                     navy.append(spot)
+                if len(navy) >= NAVY_SPOTS:
+                    break
             hits += navy
         record = {"photo": photo.index, "heading": strip.heading, "pitch": strip.pitch, "fov": strip.fov,
                   "width": strip.width, "height": strip.height, "tiles": len(new), "pieces": pieces, "zooms": [],
@@ -852,7 +861,8 @@ class Session:
         kept: list[list[float]] = []
         unlike: list[list[float]] = []
         for h in hits:
-            if any(abs(angle_diff(h[0], k[0])) <= SCAN_SAME_DEG for k in kept + unlike):
+            if any(abs(angle_diff(h[0], k[0])) <= SCAN_SAME_DEG and abs(h[1] - k[1]) <= NAVY_SAME_ELEVATION_DEG
+                   for k in kept + unlike):
                 continue
             if h[2] < SCAN_ZOOM_SCORE:
                 if len(unlike) < SCAN_NOTES:

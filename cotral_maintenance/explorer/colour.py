@@ -1,3 +1,5 @@
+from typing import NamedTuple
+
 import numpy as np
 from PIL import Image
 
@@ -14,6 +16,13 @@ NEAR_PX = 45
 NEAR_SHARE = 0.01
 
 
+class Spot(NamedTuple):
+    x: float
+    y: float
+    cells: int
+    top: float
+
+
 def navy_mask(image: Image.Image) -> np.ndarray:
     hsv = np.asarray(image.convert("RGB").convert("HSV"), dtype=np.float32) / 255
     hue, sat, val = hsv[..., 0] * 360, hsv[..., 1], hsv[..., 2]
@@ -21,7 +30,7 @@ def navy_mask(image: Image.Image) -> np.ndarray:
             & (val >= NAVY_VALUE[0]) & (val <= NAVY_VALUE[1]))
 
 
-def navy_spots(image: Image.Image) -> list[tuple[float, float, int]]:
+def navy_spots(image: Image.Image) -> list[Spot]:
     mask = navy_mask(image)
     rows, cols = mask.shape[0] // CELL_PX, mask.shape[1] // CELL_PX
     cells = mask[:rows * CELL_PX, :cols * CELL_PX].reshape(rows, CELL_PX, cols, CELL_PX).mean(axis=(1, 3)) >= CELL_SHARE
@@ -43,8 +52,9 @@ def navy_spots(image: Image.Image) -> list[tuple[float, float, int]]:
         height, width = max(ys) - min(ys) + 1, max(xs) - min(xs) + 1
         if (len(part) >= MIN_CELLS and SHAPE[0] <= height / width <= SHAPE[1] and len(part) / (height * width) >= FILL
                 and height * CELL_PX <= mask.shape[0] * MAX_HEIGHT_SHARE):
-            spots.append(((min(xs) + max(xs) + 1) * CELL_PX / 2, (min(ys) + max(ys) + 1) * CELL_PX / 2, len(part)))
-    return sorted(spots, key=lambda s: -s[2])
+            spots.append(Spot((min(xs) + max(xs) + 1) * CELL_PX / 2, (min(ys) + max(ys) + 1) * CELL_PX / 2, len(part),
+                              float(min(ys) * CELL_PX)))
+    return sorted(spots, key=lambda s: -s.cells)
 
 
 def has_navy_near(image: Image.Image, x: float, y: float) -> bool:

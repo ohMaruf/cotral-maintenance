@@ -39,7 +39,8 @@ TOOL_NAMES = [t["function"]["name"] for t in TOOLS]
 
 
 def child_env() -> dict:
-    return {k: v for k, v in os.environ.items() if k not in CHILD_ENV_DROP}
+    return {**{k: v for k, v in os.environ.items() if k not in CHILD_ENV_DROP},
+            "MCP_TOOL_TIMEOUT": str(MCP_TOOL_TIMEOUT_S * 1000)}
 
 
 def agy_binary() -> str:

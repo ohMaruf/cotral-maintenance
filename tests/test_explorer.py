@@ -1502,7 +1502,7 @@ class NavyScanTiles(ScanTiles):
         self.rendered.append((pano_id, heading, pitch, fov, width, height))
         image = Image.new("RGB", (width, height), "grey")
         if width > 1000:
-            x, y = 500, height // 2
+            x, y = 500, height // 2 - 95
             ImageDraw.Draw(image).rectangle((x - 12, y - 25, x + 12, y + 25), fill=(28, 45, 110))
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
@@ -1525,10 +1525,37 @@ def test_with_free_images_a_navy_patch_the_scanner_missed_is_zoomed(tmp_path):
 
 
 def test_with_free_images_a_weak_scanner_hit_on_navy_is_zoomed(tmp_path):
-    s = free_scanning_session(tmp_path, FakeScanner({1: [(500.0, 500.0, 0.1)]}))
+    s = free_scanning_session(tmp_path, FakeScanner({1: [(500.0, 370.0, 0.1)]}))
     s.begin()
     hit = next(h for p in s.scans[0]["pieces"] for h in p["hits"])
     assert hit[2] >= 0.5
+
+
+class LowNavyScanTiles(NavyScanTiles):
+    def render(self, pano_id, heading, pitch, fov, width, height):
+        import io
+
+        from PIL import Image, ImageDraw
+        image = Image.new("RGB", (width, height), "grey")
+        if width > 1000:
+            ImageDraw.Draw(image).rectangle((300, height - 160, 420, height - 100), fill=(28, 45, 110))
+            ImageDraw.Draw(image).rectangle((900, 10, 930, 60), fill=(28, 45, 110))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        return buffer.getvalue()
+
+
+def test_with_free_images_navy_below_the_horizon_or_high_above_it_is_not_zoomed(tmp_path):
+    s = free_scanning_session(tmp_path, FakeScanner())
+    s.tile_source = LowNavyScanTiles()
+    s.begin()
+    assert s.scans[0]["navy"] == [] and s.scans[0]["zooms"] == []
+
+
+def test_a_navy_patch_above_a_scanner_hit_on_the_same_bearing_is_still_zoomed(tmp_path):
+    s = free_scanning_session(tmp_path, FakeScanner({1: [(500.0, 900.0, 0.6)]}))
+    s.begin()
+    assert len(s.scans[0]["navy"]) == 1 and len(s.scans[0]["zooms"]) == 2
 
 
 def test_without_free_images_navy_is_ignored(tmp_path):

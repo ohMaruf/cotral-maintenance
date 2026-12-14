@@ -18,8 +18,8 @@ def test_a_navy_panel_is_a_spot_at_its_centre():
     spots = navy_spots(strip(((300, 60, 330, 110), NAVY)))
 
     assert len(spots) == 1
-    x, y, _ = spots[0]
-    assert abs(x - 315) <= 6 and abs(y - 85) <= 6
+    assert abs(spots[0].x - 315) <= 6 and abs(spots[0].y - 85) <= 6
+    assert abs(spots[0].top - 60) <= 6
 
 
 def test_a_green_panel_and_a_navy_line_are_not_spots():

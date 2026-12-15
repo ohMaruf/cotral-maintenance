@@ -1,0 +1,49 @@
+@if (stop(); as s) {
+  <div class="pop">
+    <div class="head">
+      <strong>{{ s.name }}</strong>
+      <span class="mono muted">{{ s.id }}</span>
+    </div>
+    <div class="state">
+      <app-status-badge [status]="s.state" />
+      @if (twin(); as t) {
+        <span class="muted twin">other side {{ t.id }}</span>
+      }
+    </div>
+    @if (step() === 'idle') {
+      <div class="actions">
+        @for (a of actions(); track a) {
+          <button
+            type="button"
+            class="btn small"
+            [class.primary]="$first && actions().length > 1 && a !== 'open'"
+            [class.danger]="a === 'cancel' || a === 'remove'"
+            [disabled]="busy()"
+            (click)="run(a)"
+          >
+            {{ label[a] }}
+          </button>
+        }
+      </div>
+    } @else if (step() === 'choose') {
+      <div class="actions">
+        <button type="button" class="btn small" (click)="choose(false)">Cancel</button>
+        <button type="button" class="btn small" (click)="choose(true)">Cancel and requeue</button>
+        <button type="button" class="btn small quiet" (click)="step.set('idle')">
+          Keep running
+        </button>
+      </div>
+    } @else {
+      <div class="actions">
+        <span class="ask">{{ requeue() ? 'Cancel and requeue' : 'Cancel' }} {{ s.id }}?</span>
+        <button type="button" class="btn small danger solid" (click)="confirm()">Yes</button>
+        <button type="button" class="btn small quiet" (click)="step.set('choose')">Back</button>
+      </div>
+    }
+    @if (busy()) {
+      <p class="note" role="status">Working, this can take a few seconds.</p>
+    } @else if (message(); as m) {
+      <p class="note" role="status">{{ m }}</p>
+    }
+  </div>
+}

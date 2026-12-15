@@ -17,6 +17,7 @@ describe('DashboardStore', () => {
     http.expectOne('/api/queue').flush(queue);
     http.expectOne('/api/running').flush([]);
     http.expectOne((r) => r.url === '/api/explorations').flush([]);
+    http.expectOne('/api/stops').flush([]);
   };
 
   beforeEach(() => {
@@ -127,6 +128,7 @@ describe('DashboardStore', () => {
     http.expectOne('/api/queue').flush([]);
     http.expectOne('/api/running').flush([]);
     http.expectOne((r) => r.url === '/api/explorations').flush([]);
+    http.expectOne('/api/stops').flush([]);
     await store.togglePause();
     http.expectNone('/api/control/pause');
     expect(store.controllable()).toBe(false);

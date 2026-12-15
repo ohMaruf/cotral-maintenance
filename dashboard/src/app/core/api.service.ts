@@ -10,6 +10,7 @@ import {
   RunningStop,
   StopDetail,
   StopHit,
+  StopRow,
 } from './api.types';
 
 export function errorMessage(error: unknown): string {
@@ -46,6 +47,10 @@ export class ApiService {
       if (value !== undefined && value !== '') params = params.set(key, String(value));
     }
     return this.http.get<ExplorationSummary[]>('/api/explorations', { params });
+  }
+
+  allStops(): Observable<StopRow[]> {
+    return this.http.get<StopRow[]>('/api/stops');
   }
 
   searchStops(q: string): Observable<StopHit[]> {

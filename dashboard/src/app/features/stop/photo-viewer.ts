@@ -12,22 +12,13 @@ import {
   output,
 } from '@angular/core';
 import { DOCUMENT, DecimalPipe } from '@angular/common';
-import {
-  LucideChevronLeft,
-  LucideChevronRight,
-  LucideX,
-} from '@lucide/angular';
+import { LucideChevronLeft, LucideChevronRight, LucideX } from '@lucide/angular';
 import { Photo } from '../../core/api.types';
 
 @Component({
   selector: 'app-photo-viewer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    DecimalPipe,
-    LucideChevronLeft,
-    LucideChevronRight,
-    LucideX,
-  ],
+  imports: [DecimalPipe, LucideChevronLeft, LucideChevronRight, LucideX],
   templateUrl: './photo-viewer.html',
   styleUrl: './photo-viewer.scss',
 })

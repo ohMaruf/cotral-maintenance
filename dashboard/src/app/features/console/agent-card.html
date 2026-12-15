@@ -15,8 +15,14 @@
       <span class="id mono muted">{{ stop().stop_id }}</span>
     </div>
     <div class="nums">
-      <span><svg lucideLayers size="13" aria-hidden="true"></svg> {{ stop().turns }} {{ stop().turns === 1 ? 'turn' : 'turns' }}</span>
-      <span><svg lucideCamera size="13" aria-hidden="true"></svg> {{ stop().photos }} {{ stop().photos === 1 ? 'photo' : 'photos' }}</span>
+      <span
+        ><svg lucideLayers size="13" aria-hidden="true"></svg> {{ stop().turns }}
+        {{ stop().turns === 1 ? 'turn' : 'turns' }}</span
+      >
+      <span
+        ><svg lucideCamera size="13" aria-hidden="true"></svg> {{ stop().photos }}
+        {{ stop().photos === 1 ? 'photo' : 'photos' }}</span
+      >
       @if (spacing(); as s) {
         <span class="muted spacing" title="Distance to the nearest other running stop">{{
           s

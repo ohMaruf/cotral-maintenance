@@ -1,20 +1,38 @@
 import {
+  ApplicationRef,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   ElementRef,
+  EnvironmentInjector,
   afterNextRender,
+  computed,
+  createComponent,
   effect,
   inject,
+  untracked,
   viewChild,
 } from '@angular/core';
-import { Router } from '@angular/router';
 import * as L from 'leaflet';
 import { DashboardStore } from '../../core/dashboard.store';
+import {
+  Bounds,
+  StopIndex,
+  buildIndex,
+  clusterLabel,
+  clusterSize,
+  expansionZoom,
+  isCluster,
+  viewportFeatures,
+} from '../../core/stop-cluster';
+import { MapStop, sameMapStops } from '../../core/stop-state';
+import { StopPopup } from './stop-popup';
 
 function color(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888';
 }
+
+type StopOptions = L.CircleMarkerOptions & { stopId?: string };
 
 @Component({
   selector: 'app-stop-map',
@@ -29,6 +47,9 @@ function color(name: string): string {
         <li><i class="dot not_found"></i>not found</li>
         <li><i class="dot no_imagery"></i>no imagery</li>
         <li><i class="dot error"></i>error</li>
+        <li><i class="dot hollow"></i>failed or cancelled</li>
+        <li><i class="dot grey"></i>not explored</li>
+        <li><i class="dot cl"></i>group of stops, click to zoom</li>
       </ul>
     </section>
   `,
@@ -96,81 +117,200 @@ function color(name: string): string {
     .error {
       background: var(--error);
     }
+    .grey {
+      background: var(--ink-3);
+      opacity: 0.6;
+      width: 6px;
+      height: 6px;
+    }
+    .hollow {
+      background: transparent;
+      border: 2px solid var(--error);
+      width: 10px;
+      height: 10px;
+    }
+    .cl {
+      border: 2px solid var(--ink-3);
+      background: var(--surface);
+      width: 12px;
+      height: 12px;
+    }
   `,
 })
 export class StopMap {
   private readonly store = inject(DashboardStore);
-  private readonly router = inject(Router);
+  private readonly injector = inject(EnvironmentInjector);
+  private readonly appRef = inject(ApplicationRef);
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   private map: L.Map | null = null;
-  private fitted = false;
-  private readonly runningLayer = L.layerGroup();
-  private readonly staticLayer = L.layerGroup();
+  private index: StopIndex | null = null;
+  private frame = 0;
+  private fitStage = 0;
+  private popupCleanup: (() => void) | null = null;
+  private readonly canvas = L.canvas({ padding: 0.4, tolerance: 3 });
+  private readonly clusterLayer = L.layerGroup();
+  private readonly marks = L.featureGroup();
+  private readonly runningLayer = L.featureGroup();
+  private readonly tip = L.tooltip({ direction: 'top', offset: [0, -6], opacity: 0.95 });
+
+  private readonly unexplored = computed(
+    () => this.store.mapStops().filter((s) => s.state === 'unexplored'),
+    { equal: sameMapStops },
+  );
+  private readonly marked = computed(
+    () => this.store.mapStops().filter((s) => s.state !== 'unexplored' && s.state !== 'running'),
+    { equal: sameMapStops },
+  );
+  private readonly runningKey = computed(() =>
+    this.store
+      .running()
+      .map((r) => `${r.stop_id}@${r.lat},${r.lon}`)
+      .join('|'),
+  );
 
   constructor() {
     afterNextRender(() => {
-      this.map = L.map(this.host().nativeElement, { zoomControl: true, attributionControl: true });
+      const map = L.map(this.host().nativeElement, { zoomControl: true, attributionControl: true });
+      this.map = map;
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap contributors',
-      }).addTo(this.map);
-      this.runningLayer.addTo(this.map);
-      this.staticLayer.addTo(this.map);
-      this.map.setView([41.46, 12.9], 11);
-      this.redrawStatic();
+      }).addTo(map);
+      this.clusterLayer.addTo(map);
+      this.marks.addTo(map);
+      this.runningLayer.addTo(map);
+      map.setView([41.46, 12.9], 11);
+      map.on('moveend', () => this.schedule());
+      this.rebuildIndex();
+      this.redrawMarks();
       this.redrawRunning();
     });
     effect(() => {
-      this.store.queued();
-      this.store.explorations();
-      this.redrawStatic();
+      this.unexplored();
+      untracked(() => this.rebuildIndex());
     });
     effect(() => {
-      this.store.running();
-      this.redrawRunning();
+      this.marked();
+      untracked(() => this.redrawMarks());
     });
-    inject(DestroyRef).onDestroy(() => this.map?.remove());
+    effect(() => {
+      this.runningKey();
+      untracked(() => this.redrawRunning());
+    });
+    inject(DestroyRef).onDestroy(() => {
+      cancelAnimationFrame(this.frame);
+      this.popupCleanup?.();
+      this.map?.remove();
+    });
   }
 
-  private open(id: string): void {
-    void this.router.navigate(['/stops', id]);
-  }
-
-  private redrawStatic(): void {
+  private rebuildIndex(): void {
     if (!this.map) return;
-    this.staticLayer.clearLayers();
-    const points: L.LatLngExpression[] = [];
-    const add = (
-      id: string,
-      name: string,
-      lat: number,
-      lon: number,
-      fill: string,
-      radius: number,
-    ) => {
-      const marker = L.circleMarker([lat, lon], {
-        radius,
-        color: color('--surface'),
-        weight: 1.5,
-        fillColor: fill,
-        fillOpacity: 0.95,
-      });
-      marker.bindTooltip(`${name} (${id})`);
-      marker.on('click', () => this.open(id));
-      marker.addTo(this.staticLayer);
-      points.push([lat, lon]);
+    const stops = this.unexplored();
+    this.index = stops.length > 0 ? buildIndex(stops) : null;
+    this.fit();
+    this.schedule();
+  }
+
+  private schedule(): void {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.redrawClusters();
+    });
+  }
+
+  private redrawClusters(): void {
+    const map = this.map;
+    if (!map) return;
+    this.clusterLayer.clearLayers();
+    const index = this.index;
+    if (!index) return;
+    const b = map.getBounds();
+    const bounds: Bounds = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    const grey = color('--ink-3');
+    for (const feature of viewportFeatures(index, bounds, map.getZoom())) {
+      const [lon, lat] = feature.geometry.coordinates;
+      if (isCluster(feature)) {
+        const count = feature.properties.point_count;
+        const size = clusterSize(count);
+        const el = document.createElement('div');
+        el.className = 'stop-cluster';
+        el.style.width = `${size}px`;
+        el.style.height = `${size}px`;
+        el.textContent = clusterLabel(count);
+        const marker = L.marker([lat, lon], {
+          icon: L.divIcon({ html: el, className: '', iconSize: [size, size] }),
+          keyboard: false,
+          zIndexOffset: 0,
+        });
+        marker.on('click', () => map.setView([lat, lon], expansionZoom(index, feature)));
+        marker.addTo(this.clusterLayer);
+      } else {
+        const options: StopOptions = {
+          radius: 3.5,
+          weight: 0,
+          fillColor: grey,
+          fillOpacity: 0.6,
+          renderer: this.canvas,
+          bubblingMouseEvents: false,
+          stopId: feature.properties.id,
+        };
+        const marker = L.circleMarker([lat, lon], options);
+        this.bind(marker, feature.properties.id, feature.properties.name);
+        marker.addTo(this.clusterLayer);
+      }
+    }
+  }
+
+  private bind(marker: L.Marker | L.CircleMarker, id: string, name: string): void {
+    marker.on('mouseover', () => {
+      const el = document.createElement('span');
+      el.textContent = `${name} (${id})`;
+      this.tip.setContent(el);
+      this.tip.setLatLng(marker.getLatLng());
+      this.map?.openTooltip(this.tip);
+    });
+    marker.on('mouseout', () => this.map?.closeTooltip(this.tip));
+    marker.on('click', () => this.showPopup(id));
+  }
+
+  private showPopup(id: string): void {
+    const map = this.map;
+    const stop = this.store.stopsById().get(id);
+    if (!map || !stop) return;
+    map.closeTooltip(this.tip);
+    this.popupCleanup?.();
+    const el = document.createElement('div');
+    const ref = createComponent(StopPopup, { environmentInjector: this.injector, hostElement: el });
+    ref.setInput('stopId', id);
+    this.appRef.attachView(ref.hostView);
+    const popup = L.popup({ minWidth: 230, maxWidth: 340, autoPanPadding: [24, 24] })
+      .setLatLng([stop.lat, stop.lon])
+      .setContent(el);
+    const observer = new ResizeObserver(() => popup.update());
+    observer.observe(el);
+    L.DomEvent.disableClickPropagation(el);
+    ref.instance.closed.subscribe(() => map.closePopup(popup));
+    let done = false;
+    const cleanup = () => {
+      if (done) return;
+      done = true;
+      observer.disconnect();
+      this.appRef.detachView(ref.hostView);
+      ref.destroy();
+      this.popupCleanup = null;
     };
-    for (const e of this.store.explorations()) {
-      const fill = color(
-        `--${e.status === 'not_found' ? 'notfound' : e.status === 'no_imagery' ? 'noimagery' : e.status}`,
-      );
-      add(e.stop_id, e.name, e.lat ?? e.gtfs_lat, e.lon ?? e.gtfs_lon, fill, 5);
-    }
-    for (const q of this.store.queued()) add(q.stop_id, q.name, q.lat, q.lon, color('--accent'), 4);
-    if (!this.fitted && points.length > 0) {
-      this.map.fitBounds(L.latLngBounds(points), { padding: [24, 24], maxZoom: 14 });
-      this.fitted = true;
-    }
+    popup.on('remove', cleanup);
+    this.popupCleanup = () => map.closePopup(popup);
+    popup.openOn(map);
+  }
+
+  private redrawMarks(): void {
+    if (!this.map) return;
+    this.marks.clearLayers();
+    for (const s of this.marked()) this.addState(s, this.marks);
+    this.fit();
   }
 
   private redrawRunning(): void {
@@ -186,17 +326,45 @@ export class StopMap {
         fillColor: accent,
         fillOpacity: 0.07,
         interactive: false,
+        renderer: this.canvas,
       }).addTo(this.runningLayer);
-      const marker = L.circleMarker([r.lat, r.lon], {
-        radius: 8,
-        color: color('--surface'),
-        weight: 2,
-        fillColor: accent,
-        fillOpacity: 1,
+      const stop = this.store.stopsById().get(r.stop_id);
+      this.addState(
+        stop ?? { id: r.stop_id, name: r.name, lat: r.lat, lon: r.lon, state: 'running' },
+        this.runningLayer,
+      );
+    }
+  }
+
+  private addState(s: MapStop, group: L.FeatureGroup): void {
+    const size = s.state === 'running' ? 18 : s.state === 'queued' ? 10 : 12;
+    const el = document.createElement('span');
+    el.className = `stop-dot ${s.state}`;
+    const marker = L.marker([s.lat, s.lon], {
+      icon: L.divIcon({ html: el, className: '', iconSize: [size, size] }),
+      zIndexOffset: s.state === 'running' ? 2000 : 1000,
+      alt: `${s.name} ${s.id}`,
+    });
+    this.bind(marker, s.id, s.name);
+    marker.addTo(group);
+  }
+
+  private fit(): void {
+    const map = this.map;
+    if (!map) return;
+    const marked = this.marked();
+    if (marked.length > 0 && this.fitStage < 2) {
+      this.fitStage = 2;
+      map.fitBounds(L.latLngBounds(marked.map((s) => [s.lat, s.lon] as L.LatLngTuple)), {
+        padding: [24, 24],
+        maxZoom: 14,
       });
-      marker.bindTooltip(`${r.name} (${r.stop_id}), running`, { permanent: false });
-      marker.on('click', () => this.open(r.stop_id));
-      marker.addTo(this.runningLayer);
+    } else if (this.fitStage === 0 && this.unexplored().length > 0) {
+      this.fitStage = 1;
+      map.fitBounds(L.latLngBounds(this.unexplored().map((s) => [s.lat, s.lon] as L.LatLngTuple)), {
+        padding: [24, 24],
+        maxZoom: 12,
+      });
     }
   }
 }

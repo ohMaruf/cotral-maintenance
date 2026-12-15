@@ -53,6 +53,33 @@ export const MOCK_STOPS: MockStop[] = NAMES.flatMap((name, i) => {
   ];
 });
 
+const STREETS = [
+  'Roma',
+  'Piave',
+  'Isonzo',
+  'Cori',
+  'Epitaffio',
+  'Lido',
+  'Mediana',
+  'Sezze',
+  'Pontina',
+  'Appia',
+];
+
+const FILLER = Array.from({ length: 3000 }, (_, i): MockStop[] => {
+  const random = rng(900 + i);
+  const lat = 41.34 + random() * 0.22;
+  const lon = 12.78 + random() * 0.3;
+  const name = `Filler ${STREETS[i % STREETS.length]} ${Math.floor(i / STREETS.length)}`;
+  const base = { name, lat, lon };
+  const first = { stop_id: `f${6000 + i * 2}`, ...base };
+  return i % 4 === 0
+    ? [first, { stop_id: `f${6001 + i * 2}`, name, lat: lat + 0.00012, lon: lon + 0.0001 }]
+    : [first];
+}).flat();
+
+MOCK_STOPS.push(...FILLER);
+
 export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

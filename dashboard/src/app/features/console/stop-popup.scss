@@ -1,0 +1,43 @@
+.pop {
+  display: grid;
+  gap: 8px;
+  min-width: 220px;
+  font-size: 13px;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-right: 14px;
+
+  strong {
+    font-size: 14px;
+  }
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.twin {
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ask {
+  font-weight: 500;
+}
+
+.note {
+  margin: 0;
+  color: var(--ink-2);
+}

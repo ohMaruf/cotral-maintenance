@@ -108,6 +108,8 @@ export class MockBackend {
     if (method === 'GET' && path === '/api/queue') return ok(this.queueSorted());
     if (method === 'GET' && path === '/api/running') return ok(this.runningStops());
     if (method === 'GET' && path === '/api/explorations') return ok(this.explorations(query));
+    if (method === 'GET' && path === '/api/stops')
+      return ok(MOCK_STOPS.map((s) => [s.stop_id, s.name, s.lat, s.lon]));
     if (method === 'GET' && path === '/api/stops/search')
       return ok(this.search(query.get('q') ?? ''));
     let match = m(/^\/api\/stops\/([^/]+)$/);

@@ -146,3 +146,5 @@ export interface FinishedEvent {
 export interface StopEvent {
   stop_id: string;
 }
+
+export type StopRow = [stop_id: string, name: string, lat: number, lon: number];

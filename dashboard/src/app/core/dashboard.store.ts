@@ -9,7 +9,9 @@ import {
   RouterState,
   RunningStop,
   StopEvent,
+  StopRow,
 } from './api.types';
+import { MapStop, joinStops, sameMapStops } from './stop-state';
 import { SseService } from './sse.service';
 import { ToastService } from './toast.service';
 
@@ -27,6 +29,15 @@ export class DashboardStore {
   readonly connection = this.sse.connection;
   readonly stopChanged = new Subject<string>();
   readonly finished = new Subject<FinishedEvent>();
+
+  readonly stopRows = signal<StopRow[]>([]);
+  readonly mapStops = computed(
+    () => joinStops(this.stopRows(), this.queue(), this.running(), this.explorations()),
+    { equal: sameMapStops },
+  );
+  readonly stopsById = computed(
+    () => new Map<string, MapStop>(this.mapStops().map((s) => [s.id, s])),
+  );
 
   readonly queued = computed(() => this.queue().filter((i) => i.state === 'queued'));
   readonly problems = computed(() =>
@@ -47,6 +58,12 @@ export class DashboardStore {
     this.load(this.api.queue(), (q) => this.queue.set(q));
     this.load(this.api.running(), (r) => this.running.set(r));
     this.refreshExplorations();
+    this.api.allStops().subscribe({
+      next: (rows) => this.stopRows.set(rows),
+      error: (error) => {
+        if (error?.status !== 404) this.toasts.error(errorMessage(error));
+      },
+    });
   }
 
   refreshExplorations(): void {

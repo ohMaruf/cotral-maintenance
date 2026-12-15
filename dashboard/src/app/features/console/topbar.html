@@ -1,0 +1,152 @@
+@if (state(); as s) {
+  <header>
+    <div class="row">
+      <div class="run">
+        <span class="name">{{ s.run }}</span>
+        @if (s.profile) {
+          <span class="muted mono">{{ s.profile }}</span>
+        }
+      </div>
+
+      @if (!s.router) {
+        <span
+          class="viewonly"
+          title="The router is not running in this server. Live stops can be watched, not controlled."
+        >
+          <svg lucideEye size="15" aria-hidden="true"></svg>
+          View-only
+        </span>
+      } @else if (s.paused) {
+        <span class="status paused">
+          <svg lucidePause size="15" aria-hidden="true"></svg>
+          Paused
+        </span>
+      } @else {
+        <span class="status running">
+          <svg lucidePlay size="15" aria-hidden="true"></svg>
+          Running
+        </span>
+      }
+
+      @if (s.capture) {
+        @if (s.capture.connected) {
+          <span class="capture ok" title="Browser capture extension">
+            <svg lucidePlugZap size="15" aria-hidden="true"></svg>
+            Extension connected, {{ s.capture.slots }} slots
+          </span>
+        }
+      }
+
+      <span class="grow"></span>
+
+      <dl class="counts" aria-label="Counts">
+        <div>
+          <dt>queued</dt>
+          <dd>{{ s.counts.queued }}</dd>
+        </div>
+        <div>
+          <dt>running</dt>
+          <dd>{{ s.counts.running }}</dd>
+        </div>
+        <div [class.bad]="s.counts.failed > 0">
+          <dt>failed</dt>
+          <dd>{{ s.counts.failed }}</dd>
+        </div>
+        <div class="sep">
+          <dt>found</dt>
+          <dd class="found">{{ s.counts.found }}</dd>
+        </div>
+        <div>
+          <dt>not found</dt>
+          <dd>{{ s.counts.not_found }}</dd>
+        </div>
+        <div>
+          <dt>explored</dt>
+          <dd>{{ s.counts.explored }}</dd>
+        </div>
+      </dl>
+
+      @if (s.router) {
+        <div class="stepper" role="group" aria-label="Concurrency">
+          <button
+            type="button"
+            class="btn icon"
+            aria-label="Fewer agents at once"
+            [disabled]="s.concurrency <= 1"
+            (click)="step(-1)"
+          >
+            <svg lucideMinus size="14" aria-hidden="true"></svg>
+          </button>
+          <output
+            class="value"
+            aria-live="polite"
+            [attr.aria-label]="s.concurrency + ' agents at once'"
+          >
+            {{ s.concurrency }}<span class="muted"> / {{ s.max_concurrency }}</span>
+          </output>
+          <button
+            type="button"
+            class="btn icon"
+            aria-label="More agents at once"
+            [disabled]="s.concurrency >= s.max_concurrency"
+            (click)="step(1)"
+          >
+            <svg lucidePlus size="14" aria-hidden="true"></svg>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="btn"
+          (click)="store.togglePause()"
+          [attr.aria-keyshortcuts]="'p'"
+        >
+          @if (s.paused) {
+            <svg lucidePlay size="14" aria-hidden="true"></svg>
+            Resume
+          } @else {
+            <svg lucidePause size="14" aria-hidden="true"></svg>
+            Pause
+          }
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          (click)="ui.openAdd()"
+          [attr.aria-keyshortcuts]="'a'"
+        >
+          <svg lucidePlus size="14" aria-hidden="true"></svg>
+          Add stops
+        </button>
+      } @else {
+        <span class="muted">Controls are off</span>
+      }
+    </div>
+
+    @if (blocked()) {
+      <div class="alarm" role="alert">
+        <svg lucideUnplug size="18" aria-hidden="true"></svg>
+        <div>
+          <strong>The capture extension is disconnected.</strong>
+          No stop can be explored until it reconnects. Open the Street View capture window in
+          Chrome.
+        </div>
+      </div>
+    }
+    @if (s.paused && s.pause_reason) {
+      <div class="alarm pause" role="alert">
+        <svg lucideOctagonAlert size="18" aria-hidden="true"></svg>
+        <div>
+          <strong>The router paused itself.</strong>
+          {{ s.pause_reason }}
+        </div>
+        @if (s.router) {
+          <button type="button" class="btn" (click)="store.resume()">Resume</button>
+        }
+      </div>
+    }
+  </header>
+} @else {
+  <header>
+    <div class="row"><span class="muted">Loading</span></div>
+  </header>
+}

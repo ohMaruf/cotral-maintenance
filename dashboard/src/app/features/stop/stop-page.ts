@@ -1,0 +1,153 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { LucideArrowLeft, LucideRotateCw } from '@lucide/angular';
+import { ApiService, errorMessage } from '../../core/api.service';
+import { Photo, StopDetail } from '../../core/api.types';
+import { Clock } from '../../core/clock.service';
+import { DashboardStore } from '../../core/dashboard.store';
+import { elapsed, meters, haversine } from '../../core/format';
+import { ToastService } from '../../core/toast.service';
+import { UiService } from '../../core/ui.service';
+import { StatusBadge } from '../../shared/status-badge';
+import { PhotoViewer } from './photo-viewer';
+import { Timeline } from './timeline';
+
+@Component({
+  selector: 'app-stop-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, StatusBadge, PhotoViewer, Timeline, LucideArrowLeft, LucideRotateCw],
+  host: { '(keydown.escape)': "cancelStep.set('idle')" },
+  templateUrl: './stop-page.html',
+  styleUrl: './stop-page.scss',
+})
+export class StopPage {
+  private readonly api = inject(ApiService);
+  private readonly toasts = inject(ToastService);
+  private readonly clock = inject(Clock);
+  private readonly ui = inject(UiService);
+  protected readonly store = inject(DashboardStore);
+
+  readonly id = input.required<string>();
+
+  protected readonly detail = signal<StopDetail | null>(null);
+  protected readonly notFound = signal(false);
+  protected readonly viewing = signal<number | null>(null);
+  protected readonly cancelStep = signal<'idle' | 'choose' | 'confirm'>('idle');
+  protected readonly requeue = signal(false);
+  protected readonly busy = signal(false);
+
+  private loadedId: string | null = null;
+  private inFlight = false;
+  private dirty = false;
+
+  protected readonly photos = computed<Photo[]>(() => this.detail()?.photos ?? []);
+  protected readonly running = computed(() => this.detail()?.queue?.state === 'running');
+  protected readonly cancelling = computed(() => this.detail()?.queue?.cancelling === true);
+  protected readonly queueState = computed(() => this.detail()?.queue?.state ?? null);
+  protected readonly time = computed(() => {
+    const d = this.detail();
+    return d?.live && d.queue ? elapsed(d.queue.started_at, this.clock.now()) : null;
+  });
+  protected readonly offset = computed(() => {
+    const d = this.detail();
+    const o = d?.outcome;
+    if (!d || !o || o.lat === null || o.lon === null) return null;
+    return meters(haversine(d.gtfs_lat, d.gtfs_lon, o.lat, o.lon));
+  });
+  protected readonly canRetry = computed(() => {
+    const s = this.queueState();
+    return this.store.controllable() && (s === 'failed' || s === 'cancelled');
+  });
+  protected readonly canReexplore = computed(() => {
+    const d = this.detail();
+    return this.store.controllable() && !!d && d.result !== null && d.queue === null;
+  });
+  protected readonly stopPhotos = computed(() => this.photos().filter((p) => p.stop_photo).length);
+
+  constructor() {
+    effect(() => {
+      const id = this.id();
+      if (id !== this.loadedId) {
+        this.loadedId = id;
+        this.detail.set(null);
+        this.notFound.set(false);
+        this.viewing.set(null);
+        this.cancelStep.set('idle');
+        this.fetch();
+      }
+    });
+    effect(() => this.ui.viewerOpen.set(this.viewing() !== null));
+    const sub = this.store.stopChanged.subscribe((changed) => {
+      if (changed === this.id() || changed === '*') this.fetch();
+    });
+    inject(DestroyRef).onDestroy(() => {
+      sub.unsubscribe();
+      this.ui.viewerOpen.set(false);
+    });
+  }
+
+  private fetch(): void {
+    if (this.inFlight) {
+      this.dirty = true;
+      return;
+    }
+    this.inFlight = true;
+    const requested = this.id();
+    this.api.stop(requested).subscribe({
+      next: (detail) => {
+        this.inFlight = false;
+        if (requested === this.id()) this.detail.set(detail);
+        this.again();
+      },
+      error: (error) => {
+        this.inFlight = false;
+        if (error?.status === 404) this.notFound.set(true);
+        else this.toasts.error(errorMessage(error));
+        this.again();
+      },
+    });
+  }
+
+  private again(): void {
+    if (this.dirty) {
+      this.dirty = false;
+      this.fetch();
+    }
+  }
+
+  protected open(index: number): void {
+    if (this.photos().some((p) => p.index === index)) this.viewing.set(index);
+  }
+
+  protected async confirmCancel(): Promise<void> {
+    this.busy.set(true);
+    await this.store.cancel(this.id(), this.requeue());
+    this.busy.set(false);
+    this.cancelStep.set('idle');
+    this.fetch();
+  }
+
+  protected async retry(): Promise<void> {
+    this.busy.set(true);
+    await this.store.retry([this.id()]);
+    this.busy.set(false);
+    this.fetch();
+  }
+
+  protected async reexplore(): Promise<void> {
+    this.busy.set(true);
+    const report = await this.store.add(this.id(), true);
+    this.busy.set(false);
+    if (report?.queued.length) this.toasts.info('Queued for another exploration');
+    this.fetch();
+  }
+}

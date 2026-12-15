@@ -1,0 +1,110 @@
+@if (photo(); as p) {
+  <div
+    class="viewer"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="'Photo ' + p.index"
+    tabindex="-1"
+  >
+    <header>
+      <div class="meta">
+        <strong class="mono">Photo {{ p.index }}</strong>
+        <span class="muted">{{ position() + 1 }} of {{ photos().length }}</span>
+        @if (p.stop_photo) {
+          <span class="badge found">stop photo</span>
+        }
+        @if (p.toward) {
+          <span>toward {{ p.toward }}</span>
+        }
+        <span class="mono">
+          @if (p.heading !== null) {
+            heading {{ p.heading }}&deg;
+          }
+          @if (p.fov !== null) {
+            fov {{ p.fov }}&deg;
+          }
+          @if (p.pitch !== null) {
+            pitch {{ p.pitch }}&deg;
+          }
+        </span>
+        @if (p.width && p.height) {
+          <span class="mono muted">{{ p.width }}x{{ p.height }}</span>
+        }
+        @if (p.date) {
+          <span class="muted">{{ p.date }}</span>
+        }
+        @if (p.along !== null) {
+          <span class="muted">{{ p.along }} m along</span>
+        }
+        @if (p.pano_id) {
+          <span class="mono muted pano" [title]="p.pano_id">{{ p.pano_id }}</span>
+        }
+      </div>
+      <div class="tools">
+        <button
+          type="button"
+          class="btn small"
+          (click)="actual.set(!actual())"
+          aria-keyshortcuts="f"
+        >
+          @if (actual()) {
+            <svg lucideMinimize size="14" aria-hidden="true"></svg>
+            Fit
+          } @else {
+            <svg lucideMaximize size="14" aria-hidden="true"></svg>
+            Actual size
+          }
+        </button>
+        <button
+          type="button"
+          class="btn small icon"
+          aria-label="Close viewer"
+          (click)="closed.emit()"
+        >
+          <svg lucideX size="16" aria-hidden="true"></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="stage" [class.actual]="actual()">
+      <button
+        type="button"
+        class="nav prev"
+        aria-label="Previous photo"
+        [disabled]="!hasPrev()"
+        (click)="step(-1)"
+      >
+        <svg lucideChevronLeft size="26" aria-hidden="true"></svg>
+      </button>
+      <div class="scroller">
+        <img [src]="p.url" [alt]="'Photo ' + p.index + (p.toward ? ', toward ' + p.toward : '')" />
+      </div>
+      <button
+        type="button"
+        class="nav next"
+        aria-label="Next photo"
+        [disabled]="!hasNext()"
+        (click)="step(1)"
+      >
+        <svg lucideChevronRight size="26" aria-hidden="true"></svg>
+      </button>
+    </div>
+
+    <ul class="film" aria-label="All photos">
+      @for (f of photos(); track f.index) {
+        <li>
+          <button
+            type="button"
+            [class.on]="f.index === p.index"
+            [attr.aria-label]="'Show photo ' + f.index"
+            [attr.aria-current]="f.index === p.index ? 'true' : null"
+            (click)="current.set(f.index)"
+          >
+            <img [src]="f.url" alt="" loading="lazy" />
+            <span class="mono">{{ f.index }}</span>
+          </button>
+        </li>
+      }
+    </ul>
+  </div>
+}

@@ -1,0 +1,30 @@
+@if (store.connection() !== 'open') {
+  <div class="conn" role="status">
+    <svg lucideWifiOff size="15" aria-hidden="true"></svg>
+    @if (store.connection() === 'connecting') {
+      Connecting to the server
+    } @else {
+      Disconnected from the server, reconnecting. What you see may be out of date.
+    }
+  </div>
+}
+<router-outlet />
+<app-add-drawer />
+@if (ui.helpOpen()) {
+  <app-shortcut-help (closed)="ui.helpOpen.set(false)" />
+}
+<div class="toasts" aria-live="polite">
+  @for (toast of toasts.toasts(); track toast.id) {
+    <div class="toast" [class.error]="toast.tone === 'error'">
+      <span>{{ toast.text }}</span>
+      <button
+        type="button"
+        class="btn quiet icon small"
+        aria-label="Dismiss"
+        (click)="toasts.dismiss(toast.id)"
+      >
+        <svg lucideX size="14" aria-hidden="true"></svg>
+      </button>
+    </div>
+  }
+</div>

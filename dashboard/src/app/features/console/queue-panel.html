@@ -1,0 +1,139 @@
+<section class="panel" aria-label="Queue">
+  <header>
+    <h2>
+      Queue <span class="count mono">{{ queued().length }}</span>
+    </h2>
+    @if (store.controllable() && queued().length > 0) {
+      <label class="all">
+        <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" />
+        Select all
+      </label>
+    }
+  </header>
+
+  @if (selectedCount() > 0 && store.controllable()) {
+    <div class="bulk" role="toolbar" aria-label="Selected stops">
+      <span>{{ selectedCount() }} selected</span>
+      <button type="button" class="btn small" (click)="toTop()">
+        <svg lucideArrowUpToLine size="14" aria-hidden="true"></svg>
+        Move to top
+      </button>
+      <button type="button" class="btn small danger" (click)="removeSelected()">
+        <svg lucideTrash2 size="14" aria-hidden="true"></svg>
+        Remove
+      </button>
+    </div>
+  }
+
+  <div class="scroll">
+    @if (queued().length === 0) {
+      <p class="empty muted">Nothing is queued. Press <kbd>a</kbd> to add stops.</p>
+    }
+    <ol
+      class="queue"
+      cdkDropList
+      [cdkDropListDisabled]="!store.controllable()"
+      (cdkDropListDropped)="drop($event)"
+    >
+      @for (item of queued(); track item.stop_id; let i = $index) {
+        <li cdkDrag [cdkDragData]="item" class="item" [class.picked]="selected().has(item.stop_id)">
+          @if (store.controllable()) {
+            <input
+              type="checkbox"
+              [checked]="selected().has(item.stop_id)"
+              (change)="toggle(item.stop_id)"
+              [attr.aria-label]="'Select ' + item.name + ' ' + item.stop_id"
+            />
+            <button
+              type="button"
+              class="handle"
+              cdkDragHandle
+              [attr.aria-label]="
+                'Reorder ' + item.name + ', position ' + (i + 1) + '. Arrow keys move it.'
+              "
+              (keydown)="handleKey($event, i)"
+            >
+              <svg lucideGripVertical size="14" aria-hidden="true"></svg>
+            </button>
+          }
+          <span class="rank mono muted">{{ i + 1 }}</span>
+          <div class="who">
+            <a [routerLink]="['/stops', item.stop_id]">{{ item.name }}</a>
+            <span class="mono muted">{{ item.stop_id }}</span>
+          </div>
+          @if (hints().get(item.stop_id); as hint) {
+            <span
+              class="hint"
+              [class.blocked]="hint.blocked"
+              [title]="
+                hint.blocked
+                  ? 'Too close to a running stop, it waits'
+                  : 'Distance to the nearest running stop'
+              "
+            >
+              {{ hint.text }}
+            </span>
+          }
+          @if (store.controllable()) {
+            <button
+              type="button"
+              class="btn quiet icon small row-remove"
+              aria-label="Remove from queue"
+              (click)="removeOne(item.stop_id)"
+            >
+              <svg lucideTrash2 size="14" aria-hidden="true"></svg>
+            </button>
+          }
+        </li>
+      }
+    </ol>
+
+    @if (problems().length > 0) {
+      <div class="problems">
+        <div class="sub">
+          <h3>
+            Failed or cancelled <span class="count mono">{{ problems().length }}</span>
+          </h3>
+          @if (store.controllable()) {
+            <button type="button" class="btn small" (click)="store.retry(problemIds())">
+              Retry all
+            </button>
+          }
+        </div>
+        <ul>
+          @for (item of problems(); track item.stop_id) {
+            <li class="problem">
+              <div class="who">
+                <a [routerLink]="['/stops', item.stop_id]">{{ item.name }}</a>
+                <span class="mono muted">{{ item.stop_id }}</span>
+                <span
+                  class="badge"
+                  [class]="'badge ' + (item.state === 'failed' ? 'failed' : '')"
+                  >{{ item.state }}</span
+                >
+              </div>
+              @if (item.reason) {
+                <p class="reason">{{ item.reason }}</p>
+              }
+              @if (store.controllable()) {
+                <div class="acts">
+                  <button type="button" class="btn small" (click)="store.retry([item.stop_id])">
+                    <svg lucideRotateCw size="13" aria-hidden="true"></svg>
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    class="btn small quiet"
+                    (click)="store.remove([item.stop_id])"
+                  >
+                    Remove
+                  </button>
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      </div>
+    }
+  </div>
+</section>

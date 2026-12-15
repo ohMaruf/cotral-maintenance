@@ -1,0 +1,216 @@
+<div class="page">
+  <header class="bar">
+    <a class="back btn quiet" routerLink="/">
+      <svg lucideArrowLeft size="15" aria-hidden="true"></svg>
+      Console
+    </a>
+
+    @if (detail(); as d) {
+      <div class="title">
+        <h1>{{ d.name }}</h1>
+        <span class="mono muted">{{ d.stop_id }}</span>
+      </div>
+      <div class="badges">
+        @if (d.live) {
+          <span class="badge live">live {{ time() }}</span>
+        }
+        @if (queueState() && queueState() !== 'running') {
+          <app-status-badge [status]="queueState()!" />
+        }
+        @if (d.result) {
+          <app-status-badge [status]="d.result.status" />
+        }
+      </div>
+      <span class="grow"></span>
+      @if (running() && store.controllable()) {
+        <div class="cancel">
+          @if (cancelling()) {
+            <span class="muted">Cancelling</span>
+          } @else {
+            @switch (cancelStep()) {
+              @case ('idle') {
+                <button type="button" class="btn danger" (click)="cancelStep.set('choose')">
+                  Cancel
+                </button>
+              }
+              @case ('choose') {
+                <button
+                  type="button"
+                  class="btn"
+                  (click)="requeue.set(false); cancelStep.set('confirm')"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  (click)="requeue.set(true); cancelStep.set('confirm')"
+                >
+                  Cancel and requeue
+                </button>
+                <button type="button" class="btn quiet" (click)="cancelStep.set('idle')">
+                  Keep running
+                </button>
+              }
+              @case ('confirm') {
+                <span>{{ requeue() ? 'Cancel and requeue' : 'Cancel' }} this stop?</span>
+                <button
+                  type="button"
+                  class="btn danger solid"
+                  [disabled]="busy()"
+                  (click)="confirmCancel()"
+                >
+                  Yes
+                </button>
+                <button type="button" class="btn quiet" (click)="cancelStep.set('choose')">
+                  Back
+                </button>
+              }
+            }
+          }
+        </div>
+      }
+      @if (canRetry()) {
+        <button type="button" class="btn primary" [disabled]="busy()" (click)="retry()">
+          <svg lucideRotateCw size="14" aria-hidden="true"></svg>
+          Retry
+        </button>
+      }
+      @if (canReexplore()) {
+        <button type="button" class="btn" [disabled]="busy()" (click)="reexplore()">
+          <svg lucideRotateCw size="14" aria-hidden="true"></svg>
+          Re-explore
+        </button>
+      }
+    }
+  </header>
+
+  @if (notFound()) {
+    <p class="state">There is no stop with the id {{ id() }}.</p>
+  } @else if (!detail()) {
+    <p class="state muted">Loading</p>
+  } @else if (detail(); as d) {
+    @if (d.queue?.reason) {
+      <p class="reason" role="status">{{ d.queue!.reason }}</p>
+    }
+    <div class="layout">
+      <section class="photos" aria-label="Photos">
+        <h2>
+          Photos <span class="mono muted">{{ photos().length }}</span>
+          @if (stopPhotos() > 0) {
+            <span class="muted">, {{ stopPhotos() }} proving the stop</span>
+          }
+        </h2>
+        @if (photos().length === 0) {
+          <p class="muted empty">
+            {{
+              d.live
+                ? 'The agent has not taken a photo yet.'
+                : 'No photos were stored for this stop.'
+            }}
+          </p>
+        }
+        <ul class="grid">
+          @for (p of photos(); track p.index) {
+            <li>
+              <button
+                type="button"
+                class="tile"
+                [class.proof]="p.stop_photo"
+                (click)="open(p.index)"
+                [attr.aria-label]="'Open photo ' + p.index"
+              >
+                <img [src]="p.url" [alt]="'Photo ' + p.index" loading="lazy" />
+                <span class="idx mono">{{ p.index }}</span>
+                @if (p.stop_photo) {
+                  <span class="mark">stop</span>
+                }
+              </button>
+              <div class="cap mono">
+                <span>{{ p.toward ?? '' }}</span>
+                <span class="muted">
+                  @if (p.heading !== null) {
+                    {{ p.heading }}&deg;
+                  }
+                  @if (p.fov !== null) {
+                    f{{ p.fov }}
+                  }
+                  @if (p.pitch !== null) {
+                    p{{ p.pitch }}
+                  }
+                </span>
+              </div>
+            </li>
+          }
+        </ul>
+      </section>
+
+      <div class="side">
+        <section class="outcome" aria-label="Outcome">
+          <h2>Outcome</h2>
+          @if (d.outcome; as o) {
+            <dl>
+              <dt>Status</dt>
+              <dd><app-status-badge [status]="o.status" /></dd>
+              @if (o.reason) {
+                <dt>Reason</dt>
+                <dd>{{ o.reason }}</dd>
+              }
+              @if (o.evidence) {
+                <dt>Evidence</dt>
+                <dd>{{ o.evidence }}</dd>
+              }
+              @if (o.plate_text) {
+                <dt>Plate</dt>
+                <dd class="mono">{{ o.plate_text }}</dd>
+              }
+              @if (o.lat !== null && o.lon !== null) {
+                <dt>Position</dt>
+                <dd class="mono">{{ o.lat.toFixed(6) }}, {{ o.lon.toFixed(6) }}</dd>
+                @if (offset(); as off) {
+                  <dt>From GTFS</dt>
+                  <dd>{{ off }}</dd>
+                }
+              }
+              @if (d.result; as r) {
+                <dt>Run</dt>
+                <dd>{{ r.turns ?? '-' }} turns, {{ r.photos }} photos</dd>
+              }
+            </dl>
+          } @else {
+            <p class="muted">{{ d.live ? 'The agent is still working.' : 'Not explored yet.' }}</p>
+          }
+          <p class="gtfs mono muted">
+            GTFS {{ d.gtfs_lat.toFixed(5) }}, {{ d.gtfs_lon.toFixed(5) }}
+            @if (d.start) {
+              <br />start from {{ d.start.source }}
+            }
+          </p>
+        </section>
+
+        @if (d.aerial_url) {
+          <section class="aerial" aria-label="Aerial map">
+            <h2>Aerial map</h2>
+            <img [src]="d.aerial_url" alt="Aerial map the agent received" loading="lazy" />
+          </section>
+        }
+
+        <section class="events" aria-label="Agent timeline">
+          <h2>
+            Agent timeline <span class="mono muted">{{ d.events.length }}</span>
+          </h2>
+          <app-timeline [events]="d.events" (photo)="open($event)" />
+        </section>
+      </div>
+    </div>
+
+    @if (viewing() !== null) {
+      <app-photo-viewer
+        [photos]="photos()"
+        [current]="viewing()!"
+        (currentChange)="viewing.set($event)"
+        (closed)="viewing.set(null)"
+      />
+    }
+  }
+</div>

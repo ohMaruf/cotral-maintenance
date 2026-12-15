@@ -1,0 +1,155 @@
+@if (ui.addOpen()) {
+  <button
+    type="button"
+    class="scrim"
+    tabindex="-1"
+    aria-label="Close add stops"
+    (click)="close()"
+  ></button>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="add-title">
+    <header>
+      <h2 id="add-title">Add stops</h2>
+      <button type="button" class="btn quiet icon" aria-label="Close" (click)="close()">
+        <svg lucideX size="16" aria-hidden="true"></svg>
+      </button>
+    </header>
+
+    @if (report(); as r) {
+      <div class="body">
+        <p class="summary">{{ total(r) }} stop ids checked.</p>
+        @for (g of groups; track g.key) {
+          @if (r[g.key].length > 0) {
+            <section class="group">
+              <h3>
+                <span class="badge" [class]="'badge ' + g.tone">{{ r[g.key].length }}</span>
+                {{ g.label }}
+              </h3>
+              <ul>
+                @for (id of r[g.key]; track id) {
+                  <li>
+                    <span class="mono">{{ id }}</span> <span class="muted">{{ nameOf(id) }}</span>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+        }
+      </div>
+      <footer>
+        <button type="button" class="btn" (click)="more()">Add more</button>
+        <button type="button" class="btn primary" (click)="close()">Done</button>
+      </footer>
+    } @else {
+      <div class="body">
+        <label class="lab" for="add-text">Stop ids or CSV</label>
+        <textarea
+          #area
+          id="add-text"
+          class="field"
+          rows="8"
+          spellcheck="false"
+          placeholder="f2763&#10;f2764, f2790&#10;or paste a CSV with a stop_id column"
+          [ngModel]="text()"
+          (ngModelChange)="text.set($event)"
+          [disabled]="busy()"
+        ></textarea>
+        <p class="preview" aria-live="polite">
+          @if (preview().ids.length === 0) {
+            <span class="muted">No stop ids recognised yet.</span>
+          } @else {
+            {{ preview().ids.length }} stop ids
+            @if (preview().duplicates > 0) {
+              <span class="muted">, {{ preview().duplicates }} duplicates dropped</span>
+            }
+          }
+        </p>
+
+        <div
+          class="drop"
+          [class.over]="dragging()"
+          (dragover)="onDragOver($event)"
+          (dragleave)="dragging.set(false)"
+          (drop)="onDrop($event)"
+        >
+          <svg lucideFileUp size="18" aria-hidden="true"></svg>
+          <span>Drop a .csv or .txt file here, or</span>
+          <label class="btn small">
+            Choose file
+            <input
+              type="file"
+              accept=".csv,.txt,text/csv,text/plain"
+              class="sr-only"
+              (change)="pickFile($event)"
+            />
+          </label>
+        </div>
+
+        <label class="again">
+          <input type="checkbox" [ngModel]="again()" (ngModelChange)="again.set($event)" />
+          Re-explore stops that are already explored
+        </label>
+
+        <div class="search">
+          <label class="lab" for="add-search">Find a stop by name</label>
+          <input
+            id="add-search"
+            class="field"
+            type="search"
+            autocomplete="off"
+            placeholder="Borgo Podgora"
+            [ngModel]="query()"
+            (ngModelChange)="query.set($event)"
+          />
+          @if (hits().length > 0) {
+            <ul class="hits">
+              @for (h of hits(); track h.stop_id) {
+                <li>
+                  <div class="who">
+                    <span>{{ h.name }}</span>
+                    <span class="mono muted">{{ h.stop_id }}</span>
+                  </div>
+                  @if (h.in_queue) {
+                    <span class="badge" [class]="'badge ' + h.in_queue">{{ h.in_queue }}</span>
+                  }
+                  @if (h.explored) {
+                    <span class="badge" [class]="'badge ' + h.explored">{{
+                      h.explored.replace('_', ' ')
+                    }}</span>
+                  }
+                  <button
+                    type="button"
+                    class="btn small icon"
+                    [attr.aria-label]="'Add ' + h.name + ' ' + h.stop_id"
+                    [disabled]="preview().ids.includes(h.stop_id)"
+                    (click)="addHit(h)"
+                  >
+                    <svg lucidePlus size="14" aria-hidden="true"></svg>
+                  </button>
+                </li>
+              }
+            </ul>
+          } @else if (query().trim().length >= 2) {
+            <p class="muted small-note">No stop matches.</p>
+          }
+        </div>
+      </div>
+      <footer>
+        @if (busy()) {
+          <span class="busy" role="status">
+            <svg lucideLoaderCircle size="16" class="spin" aria-hidden="true"></svg>
+            Adding. New stops are looked up first, this can take a few seconds.
+          </span>
+        }
+        <button type="button" class="btn quiet" (click)="close()">Cancel</button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="busy() || preview().ids.length === 0"
+          (click)="submit()"
+        >
+          Add {{ preview().ids.length || '' }} to queue
+        </button>
+      </footer>
+    }
+  </aside>
+}

@@ -1,0 +1,136 @@
+article {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 120ms var(--ease);
+
+  &:hover {
+    border-color: var(--line-strong);
+  }
+
+  &.cancelling {
+    opacity: 0.6;
+  }
+}
+
+.photo {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: var(--surface-3);
+
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: fade 220ms var(--ease);
+  }
+
+  .none {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--ink-3);
+  }
+
+  .time {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgb(10 12 16 / 0.72);
+    color: #fff;
+    font-weight: 500;
+  }
+}
+
+.body {
+  padding: 8px 10px 6px;
+  display: grid;
+  gap: 4px;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.title {
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+
+  span {
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
+.event {
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  .turn {
+    display: inline-block;
+    min-width: 22px;
+    margin-right: 4px;
+    color: var(--ink-3);
+  }
+}
+
+footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+
+  .ask {
+    margin: 0 4px;
+    font-weight: 500;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0.2;
+  }
+}

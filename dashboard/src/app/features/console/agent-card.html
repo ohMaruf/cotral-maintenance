@@ -1,0 +1,66 @@
+<article [class.cancelling]="stop().cancelling">
+  <div class="photo">
+    @if (stop().last_photo_url; as url) {
+      @for (u of [url]; track u) {
+        <img [src]="u" [alt]="'Latest photo of ' + stop().name" />
+      }
+    } @else {
+      <div class="none">No photo yet</div>
+    }
+    <span class="time mono">{{ time() }}</span>
+  </div>
+  <div class="body">
+    <div class="head">
+      <a class="title" [routerLink]="['/stops', stop().stop_id]">{{ stop().name }}</a>
+      <span class="id mono muted">{{ stop().stop_id }}</span>
+    </div>
+    <div class="nums">
+      <span><svg lucideLayers size="13" aria-hidden="true"></svg> {{ stop().turns }} turns</span>
+      <span><svg lucideCamera size="13" aria-hidden="true"></svg> {{ stop().photos }} photos</span>
+      @if (spacing(); as s) {
+        <span class="muted spacing" title="Distance to the nearest other running stop">{{
+          s
+        }}</span>
+      }
+    </div>
+    <p class="event" [class.muted]="!stop().last_event">
+      @if (stop().last_event; as e) {
+        @if (e.turn !== null) {
+          <span class="mono turn">{{ e.turn }}</span>
+        }
+        {{ e.title }}
+      } @else {
+        Starting
+      }
+    </p>
+  </div>
+  @if (canControl()) {
+    <footer>
+      @if (stop().cancelling) {
+        <span class="muted">Cancelling</span>
+      } @else {
+        @switch (step()) {
+          @case ('idle') {
+            <button type="button" class="btn small quiet" (click)="step.set('choose')">
+              Cancel
+            </button>
+          }
+          @case ('choose') {
+            <button type="button" class="btn small" (click)="choose(false)">Cancel</button>
+            <button type="button" class="btn small" (click)="choose(true)">
+              Cancel and requeue
+            </button>
+            <button type="button" class="btn small quiet" (click)="escape()">Keep running</button>
+          }
+          @case ('confirm') {
+            <span class="ask"
+              >{{ requeue() ? 'Cancel and requeue' : 'Cancel' }} {{ stop().stop_id }}?</span
+            >
+            <button type="button" class="btn small danger solid" (click)="confirm()">Yes</button>
+            <button type="button" class="btn small quiet" (click)="step.set('choose')">Back</button>
+          }
+        }
+      }
+    </footer>
+  }
+</article>

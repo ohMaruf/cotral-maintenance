@@ -1,0 +1,125 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from cotral_dashboard.live import LiveWork, live_url
+
+from .conftest import write_live
+
+
+def test_stop_ids_need_a_record_or_transcript(tmp_path):
+    write_live(tmp_path, "s1")
+    (tmp_path / "work" / "empty").mkdir()
+    (tmp_path / "work" / "only_transcript").mkdir()
+    (tmp_path / "work" / "only_transcript" / "transcript.jsonl").write_text("{}\n")
+    assert LiveWork(tmp_path).stop_ids() == ["only_transcript", "s1"]
+
+
+def test_snapshot_parses_record_lines_and_events(tmp_path):
+    write_live(tmp_path, "s1", photos=2, lines=3)
+    snapshot = LiveWork(tmp_path).snapshot("s1")
+    assert [p["index"] for p in snapshot.photos] == [1, 2]
+    assert len(snapshot.lines) == 3 and len(snapshot.events) == 3
+    assert snapshot.events[0].title == "sweep(along=1)"
+
+
+def test_snapshot_is_cached_until_files_change(tmp_path):
+    folder = write_live(tmp_path, "s1")
+    live = LiveWork(tmp_path)
+    first = live.snapshot("s1")
+    assert live.snapshot("s1") is first
+    with (folder / "transcript.jsonl").open("a") as out:
+        out.write(json.dumps({"turn": 9, "error": "x"}) + "\n")
+    assert live.snapshot("s1") is not first
+    assert len(live.snapshot("s1").lines) == 4
+
+
+def test_partial_record_keeps_the_last_good_parse(tmp_path):
+    folder = write_live(tmp_path, "s1", photos=2)
+    live = LiveWork(tmp_path)
+    assert len(live.snapshot("s1").photos) == 2
+    (folder / "record.json").write_text('{"photos": [{"index": 1, "fi')
+    snapshot = live.snapshot("s1")
+    assert len(snapshot.photos) == 2
+
+
+def test_partial_record_before_any_good_parse_has_no_record(tmp_path):
+    folder = write_live(tmp_path, "s1")
+    (folder / "record.json").write_text('{"photos": [')
+    snapshot = LiveWork(tmp_path).snapshot("s1")
+    assert snapshot.record is None and snapshot.photos == []
+
+
+def test_partial_transcript_line_is_ignored(tmp_path):
+    folder = write_live(tmp_path, "s1", lines=2)
+    with (folder / "transcript.jsonl").open("a") as out:
+        out.write('{"turn": 3, "fin')
+    assert len(LiveWork(tmp_path).snapshot("s1").lines) == 2
+
+
+def test_snapshot_of_missing_or_invalid_stop(tmp_path):
+    live = LiveWork(tmp_path)
+    assert live.snapshot("nope") is None
+    assert live.snapshot("../x") is None
+    assert live.snapshot("") is None
+
+
+def test_removed_dir_is_forgotten(tmp_path):
+    write_live(tmp_path, "s1")
+    live = LiveWork(tmp_path)
+    live.snapshot("s1")
+    import shutil
+    shutil.rmtree(tmp_path / "work" / "s1")
+    assert live.stop_ids() == []
+    assert live.snapshot("s1") is None
+
+
+def test_maps_are_listed_relative(tmp_path):
+    write_live(tmp_path, "s1")
+    assert LiveWork(tmp_path).maps("s1") == ["maps/m1.jpg"]
+
+
+@pytest.mark.parametrize("relative", ["../s2/record.json", "/etc/passwd", "photos/../../s2/photos/01_x.jpg",
+                                      "record.json", "photos/missing.jpg", "photos/01_x.gif", "", "photos"])
+def test_file_rejects_everything_but_images_inside_the_folder(tmp_path, relative):
+    write_live(tmp_path, "s1")
+    write_live(tmp_path, "s2")
+    assert LiveWork(tmp_path).file("s1", relative) is None
+
+
+def test_file_finds_an_image(tmp_path):
+    write_live(tmp_path, "s1")
+    assert LiveWork(tmp_path).file("s1", "photos/01_x.jpg").name == "01_x.jpg"
+
+
+def test_file_rejects_symlink_escape(tmp_path):
+    folder = write_live(tmp_path, "s1")
+    secret = tmp_path / "secret.jpg"
+    secret.write_bytes(b"x")
+    (folder / "photos" / "link.jpg").symlink_to(secret)
+    assert LiveWork(tmp_path).file("s1", "photos/link.jpg") is None
+
+
+def test_live_url_quotes_the_path():
+    assert live_url("s1", "photos/a b.jpg") == "/api/live/s1/photos/a%20b.jpg"
+
+
+def test_api_live_serves_images(view_client, run):
+    write_live(run.root, "s1")
+    response = view_client.get("/api/live/s1/photos/01_x.jpg")
+    assert response.status_code == 200 and response.headers["content-type"] == "image/jpeg"
+
+
+@pytest.mark.parametrize("path", ["%2e%2e/%2e%2e/s2/photos/01_x.jpg", "%2e%2e/s2/photos/01_x.jpg", "record.json",
+                                  "..%2fs2%2fphotos%2f01_x.jpg", "photos/nope.jpg"])
+def test_api_live_blocks_traversal(view_client, run, path):
+    write_live(run.root, "s1")
+    write_live(run.root, "s2")
+    assert view_client.get(f"/api/live/s1/{path}").status_code == 404
+
+
+def test_api_live_rejects_traversal_in_stop_id(view_client, run):
+    write_live(run.root, "s1")
+    assert view_client.get("/api/live/..%2fs1/photos/01_x.jpg").status_code == 404
+    assert view_client.get("/api/live/../s1/photos/01_x.jpg").status_code == 404

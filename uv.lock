@@ -300,6 +300,10 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+dashboard = [
+    { name = "fastapi" },
+    { name = "uvicorn" },
+]
 mac = [
     { name = "mlx", marker = "sys_platform == 'darwin'" },
     { name = "mlx-lm", marker = "sys_platform == 'darwin'" },
@@ -307,10 +311,6 @@ mac = [
 ]
 osm = [
     { name = "osmium" },
-]
-review = [
-    { name = "fastapi" },
-    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -321,7 +321,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fastapi", marker = "extra == 'review'", specifier = ">=0.162.0" },
+    { name = "fastapi", marker = "extra == 'dashboard'", specifier = ">=0.162.0" },
     { name = "google-auth", specifier = ">=2" },
     { name = "huggingface-hub", specifier = ">=2.4.0" },
     { name = "mcp", specifier = ">=1.20" },
@@ -333,10 +333,10 @@ requires-dist = [
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "requests", specifier = ">=2.34.2" },
-    { name = "uvicorn", marker = "extra == 'review'", specifier = ">=0.54.0" },
+    { name = "uvicorn", marker = "extra == 'dashboard'", specifier = ">=0.54.0" },
     { name = "websockets", specifier = ">=15" },
 ]
-provides-extras = ["osm", "review", "mac"]
+provides-extras = ["osm", "dashboard", "mac"]
 
 [package.metadata.requires-dev]
 dev = [

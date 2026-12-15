@@ -1,0 +1,148 @@
+import pytest
+
+from .conftest import EXPLORED, store_exploration, write_live
+
+
+def test_health(view_client):
+    assert view_client.get("/api/health").json() == {"ok": True}
+
+
+def test_state_view_only(view_client, run):
+    store_exploration(run)
+    state = view_client.get("/api/state").json()
+    assert state["router"] is False and state["run"] == "run"
+    assert state["counts"]["explored"] == 1 and state["counts"]["found"] == 1
+    assert state["capture"] is None and state["images"] is None
+
+
+def test_queue_is_empty(view_client):
+    assert view_client.get("/api/queue").json() == []
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("POST", "/api/queue", {"text": "s1", "again": False}),
+    ("DELETE", "/api/queue", {"stop_ids": ["s1"]}),
+    ("POST", "/api/queue/order", {"stop_ids": ["s1"]}),
+    ("POST", "/api/queue/retry", {"stop_ids": ["s1"]}),
+    ("POST", "/api/running/s1/cancel", {"requeue": False}),
+    ("POST", "/api/control/pause", None),
+    ("POST", "/api/control/resume", None),
+    ("PUT", "/api/control/concurrency", {"concurrency": 2}),
+])
+def test_controls_answer_409(view_client, method, path, body):
+    response = view_client.request(method, path, json=body)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "view-only: the router is not running"}
+
+
+def test_running_comes_from_work_dirs(view_client, run):
+    write_live(run.root, "s1", photos=2, lines=3)
+    running = view_client.get("/api/running").json()
+    assert len(running) == 1
+    item = running[0]
+    assert item["stop_id"] == "s1" and item["name"] == "Stop 1"
+    assert item["turns"] == 3 and item["photos"] == 2
+    assert item["last_photo_url"] == "/api/live/s1/photos/02_x.jpg"
+    assert item["last_event"]["title"] == "sweep(along=3)"
+    assert item["started_at"] == "2026-01-01T00:00:00+00:00"
+
+
+def test_explorations_list_and_filters(view_client, run):
+    store_exploration(run, "s5", "found")
+    store_exploration(run, "s3", "not_found")
+    everything = view_client.get("/api/explorations").json()
+    assert {e["stop_id"] for e in everything} == {"s5", "s3"}
+    assert [e["stop_id"] for e in view_client.get("/api/explorations?status=found").json()] == ["s5"]
+    assert [e["stop_id"] for e in view_client.get("/api/explorations?q=stop 3").json()] == ["s3"]
+    assert [e["stop_id"] for e in view_client.get("/api/explorations?q=S5").json()] == ["s5"]
+    assert len(view_client.get("/api/explorations?limit=1").json()) == 1
+    assert view_client.get("/api/explorations?status=bogus").status_code == 422
+
+
+def test_exploration_summary_fields(view_client, run):
+    shas = store_exploration(run)
+    item = view_client.get("/api/explorations").json()[0]
+    assert item["status"] == "found" and item["photos"] == 2 and item["turns"] == 3
+    assert item["cover_url"] == f"/api/media/{shas['p2']}"
+    assert item["gtfs_lat"] == pytest.approx(41.95)
+
+
+def test_search(view_client, run):
+    store_exploration(run)
+    hits = view_client.get("/api/stops/search?q=stop 5").json()
+    assert hits[0]["stop_id"] == EXPLORED and hits[0]["explored"] == "found" and hits[0]["in_queue"] is None
+    assert view_client.get("/api/stops/search?q=s3").json()[0]["stop_id"] == "s3"
+    assert view_client.get("/api/stops/search?q=s").status_code == 422
+    assert view_client.get("/api/stops/search?q=zzzz").json() == []
+
+
+def test_search_is_capped(view_client):
+    assert len(view_client.get("/api/stops/search?q=stop").json()) == 6
+
+
+def test_stored_stop_detail(view_client, run):
+    shas = store_exploration(run)
+    detail = view_client.get(f"/api/stops/{EXPLORED}").json()
+    assert detail["live"] is False and detail["queue"] is None
+    assert detail["result"]["status"] == "found"
+    assert detail["outcome"]["evidence"] == "cotral_sign"
+    assert [p["index"] for p in detail["photos"]] == [1, 2]
+    assert [p["stop_photo"] for p in detail["photos"]] == [False, True]
+    assert detail["photos"][1]["url"] == f"/api/media/{shas['p2']}"
+    assert detail["aerial_url"] == f"/api/media/{shas['aerial']}"
+    assert [e["kind"] for e in detail["events"]] == ["turn", "turn", "end"]
+    assert detail["events"][1]["photos"] == [1, 2]
+    assert detail["map_urls"] == []
+
+
+def test_live_stop_detail_keeps_stored_result(view_client, run):
+    store_exploration(run, "s1")
+    write_live(run.root, "s1", photos=2)
+    detail = view_client.get("/api/stops/s1").json()
+    assert detail["live"] is True and detail["result"]["status"] == "found"
+    assert [p["url"] for p in detail["photos"]] == ["/api/live/s1/photos/01_x.jpg", "/api/live/s1/photos/02_x.jpg"]
+    assert detail["photos"][0]["along"] == 5.0
+    assert detail["aerial_url"] == "/api/live/s1/aerial.jpg"
+    assert detail["map_urls"] == ["/api/live/s1/maps/m1.jpg"]
+    assert len(detail["events"]) == 3
+
+
+def test_unexplored_stop_detail(view_client):
+    detail = view_client.get("/api/stops/s2").json()
+    assert detail["live"] is False and detail["result"] is None and detail["photos"] == [] and detail["events"] == []
+    assert detail["name"] == "Stop 2"
+
+
+def test_unknown_stop_is_404(view_client):
+    assert view_client.get("/api/stops/nope").status_code == 404
+    assert view_client.get("/api/stops/..%2fx").status_code == 404
+
+
+def test_media(view_client, run):
+    shas = store_exploration(run)
+    ok = view_client.get(f"/api/media/{shas['p1']}")
+    assert ok.status_code == 200 and ok.headers["content-type"] == "image/jpeg"
+    assert view_client.get(f"/api/media/{'0' * 64}").status_code == 404
+    assert view_client.get("/api/media/..%2f..%2frun.sqlite").status_code == 404
+    assert view_client.get("/api/media/abc").status_code == 404
+
+
+def test_frontend_fallback(run, view_service, tmp_path):
+    from contextlib import nullcontext
+
+    from fastapi.testclient import TestClient
+
+    from cotral_dashboard.app import create_app
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html>index</html>")
+    (dist / "main.js").write_text("js")
+    with TestClient(create_app(lambda: nullcontext(view_service), dist)) as client:
+        assert client.get("/").text == "<html>index</html>"
+        assert client.get("/stops/s1").text == "<html>index</html>"
+        assert client.get("/main.js").text == "js"
+        assert client.get("/../../etc/passwd").text == "<html>index</html>"
+        assert client.get("/api/nothing").status_code == 404
+    with TestClient(create_app(lambda: nullcontext(view_service), tmp_path / "missing")) as client:
+        assert client.get("/").status_code == 404

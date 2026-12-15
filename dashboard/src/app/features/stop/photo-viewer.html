@@ -43,20 +43,6 @@
       <div class="tools">
         <button
           type="button"
-          class="btn small"
-          (click)="actual.set(!actual())"
-          aria-keyshortcuts="f"
-        >
-          @if (actual()) {
-            <svg lucideMinimize size="14" aria-hidden="true"></svg>
-            Fit
-          } @else {
-            <svg lucideMaximize size="14" aria-hidden="true"></svg>
-            Actual size
-          }
-        </button>
-        <button
-          type="button"
           class="btn small icon"
           aria-label="Close viewer"
           (click)="closed.emit()"
@@ -66,7 +52,7 @@
       </div>
     </header>
 
-    <div class="stage" [class.actual]="actual()">
+    <div class="stage">
       <button
         type="button"
         class="nav prev"
@@ -77,7 +63,11 @@
         <svg lucideChevronLeft size="26" aria-hidden="true"></svg>
       </button>
       <div class="scroller">
-        <img [src]="p.url" [alt]="'Photo ' + p.index + (p.toward ? ', toward ' + p.toward : '')" />
+        <img
+          [src]="p.url"
+          [alt]="'Photo ' + p.index + (p.toward ? ', toward ' + p.toward : '')"
+          (load)="center($event)"
+        />
       </div>
       <button
         type="button"

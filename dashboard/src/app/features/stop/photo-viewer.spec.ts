@@ -50,16 +50,6 @@ describe('PhotoViewer', () => {
     expect(closed).toBe(1);
   });
 
-  it('toggles actual size with f and the button', () => {
-    expect(el.querySelector('.stage')?.classList.contains('actual')).toBe(false);
-    key('f');
-    fixture.detectChanges();
-    expect(el.querySelector('.stage')?.classList.contains('actual')).toBe(true);
-    el.querySelector<HTMLButtonElement>('header .btn')!.click();
-    fixture.detectChanges();
-    expect(el.querySelector('.stage')?.classList.contains('actual')).toBe(false);
-  });
-
   it('jumps from the filmstrip', () => {
     el.querySelectorAll<HTMLButtonElement>('.film button')[2].click();
     fixture.detectChanges();

@@ -59,25 +59,14 @@ header {
 .scroller {
   flex: 1;
   min-width: 0;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-
-  img {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-  }
-}
-
-.stage.actual .scroller {
+  display: flex;
   overflow: auto;
-  display: block;
 
   img {
+    flex: none;
+    margin: auto;
     max-width: none;
     max-height: none;
-    margin: auto;
   }
 }
 

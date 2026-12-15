@@ -10,14 +10,11 @@ import {
   input,
   model,
   output,
-  signal,
 } from '@angular/core';
 import { DOCUMENT, DecimalPipe } from '@angular/common';
 import {
   LucideChevronLeft,
   LucideChevronRight,
-  LucideMaximize,
-  LucideMinimize,
   LucideX,
 } from '@lucide/angular';
 import { Photo } from '../../core/api.types';
@@ -29,8 +26,6 @@ import { Photo } from '../../core/api.types';
     DecimalPipe,
     LucideChevronLeft,
     LucideChevronRight,
-    LucideMaximize,
-    LucideMinimize,
     LucideX,
   ],
   templateUrl: './photo-viewer.html',
@@ -41,7 +36,6 @@ export class PhotoViewer {
   readonly current = model.required<number>();
   readonly closed = output<void>();
 
-  protected readonly actual = signal(false);
   private readonly root = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly position = computed(() =>
@@ -73,9 +67,6 @@ export class PhotoViewer {
         case 'Escape':
           this.closed.emit();
           break;
-        case 'f':
-          this.actual.update((v) => !v);
-          break;
         default:
           return;
       }
@@ -90,6 +81,13 @@ export class PhotoViewer {
       const active = this.root.nativeElement.querySelector<HTMLElement>('.film .on');
       active?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
     });
+  }
+
+  protected center(event: Event): void {
+    const scroller = (event.target as HTMLElement).parentElement;
+    if (!scroller) return;
+    scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
+    scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2;
   }
 
   step(delta: number): void {

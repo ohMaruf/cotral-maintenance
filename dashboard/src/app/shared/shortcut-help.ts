@@ -37,8 +37,6 @@ import {
         <dd>Close the panel, viewer or menu</dd>
         <dt><kbd>←</kbd> <kbd>→</kbd></dt>
         <dd>Previous or next photo in the viewer</dd>
-        <dt><kbd>f</kbd></dt>
-        <dd>Fit or actual size in the viewer</dd>
       </dl>
       <button type="button" class="btn" (click)="closed.emit()">Close</button>
     </div>

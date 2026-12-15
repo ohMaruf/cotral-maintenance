@@ -18,8 +18,8 @@ from .geometry import SIDEWALK_M, Camera, angle_diff, compass, ray_point, ray_to
 from ..caches import MetadataCache
 from .world import CELL_M, SEARCH_M, Panorama, Placed, Sighting, World, find_panoramas, shared_stretches
 
-MAX_IMAGES = 23
-STOP_PHOTOS = 3
+MAX_IMAGES = 24
+STOP_PHOTOS = 4
 BEND_DEG = 30.0
 BEND_SPAN_M = 10.0
 CORNER_M = 12.0
@@ -87,9 +87,10 @@ LOOK_FROM_MAX_M = 40.0
 OSM_SNAP_M = 15.0
 STOP_CONTEXT_FOV = (50.0, 60.0)
 STOP_PHOTO_BACK_M = 12.0
-ACROSS_FOV = 90.0
-ACROSS_PITCH = 10.0
-ACROSS_PANO_M = 25.0
+STOP_PHOTO_SIZE = (1280, 1280)
+SKY_FOV = 90.0
+SKY_PITCH = 20.0
+SKY_PANO_M = 25.0
 SIGN_M = 0.6
 SIGN_HEIGHT_M = 2.2
 READABLE_PX = 12.0
@@ -201,6 +202,7 @@ class Session:
                  aerial: Path | None = None, scanner: Scanner | None = None, free_images: bool = False) -> None:
         self.world = world
         self.free_images = free_images
+        self.stop_photo_size = STOP_PHOTO_SIZE if free_images else IMAGE_SIZE
         self.max_tiles = FREE_TILES if free_images else MAX_TILES
         self.max_scan_tiles = FREE_TILES if free_images else MAX_SCAN_TILES
         self.run_dir = run_dir
@@ -250,7 +252,7 @@ class Session:
 
     @property
     def explore_used(self) -> int:
-        return sum(1 for p in self.photos if p.source == "static" and p.toward not in ("stop_photo", "across_road"))
+        return sum(1 for p in self.photos if p.source == "static" and p.toward not in ("stop_photo", "sky"))
 
     @property
     def billed(self) -> int:
@@ -540,7 +542,7 @@ class Session:
                         "scan_date": self._photo(c.views[0][0]).date,
                         "close_up": self._photo(c.confirm_photo).file if c.confirm_photo else None,
                         "stop_photos": [p.file for p in stop_photos if p.toward == "stop_photo"],
-                        "across_photo": next((p.file for p in stop_photos if p.toward == "across_road"), None),
+                        "sky_photos": [p.file for p in stop_photos if p.toward == "sky"],
                         "near_other_stop": near[0].label if near else None,
                         "plate_matches": plate_matches(c.plate_text, self.world.stop.stop_id)}
         return stop_photos
@@ -1271,6 +1273,10 @@ class Session:
             out += [(o.along, f"across the road from {o.label}, the same-name stop of the other direction "
                               f"(timetable position)", True) for o in partners]
         out += [(s.along, self._sighting_label(s), True) for s in sightings if not s.confirmed]
+        if not evidence_only:
+            taken = {o.ref for o in self.world.others if o.ref}
+            out += [(h.along, f"{h.label}, a stop-like object in OpenStreetMap on this side of the road", False)
+                    for h in self.world.hints if h.offset >= 0 and h not in partner_osm and h.ref not in taken]
         lo, hi = self.world.limits
         kept: list[tuple[float, str, bool]] = []
         for a, label, widens in out:
@@ -1279,25 +1285,31 @@ class Session:
         return kept
 
     def _opening(self) -> tuple[list[tuple[Photo, str]], list[str], list[Photo]]:
-        shots, scanned, found = self._aimed([], self._anchors(evidence_only=True))
-        if shots:
-            return shots, scanned, found
+        evidence = self._anchors(evidence_only=True)
+        first, scanned, found = self._aimed([], evidence)
+        shots: list[tuple[Photo, str]] = []
         start = self.world.starts[0].along
         for facing, at in (("ahead", start + SWEEP_STANDOFF_M), ("behind", start - SWEEP_STANDOFF_M)):
+            target = min(range(len(self.cells)), key=lambda i: abs(self.cells[i] - at))
+            if len(first) + len(shots) >= MAX_OPENINGS or self.state[target] in CLOSED:
+                continue
             options, _ = self._sweep_options(at, facing, None)
             if options:
                 *_, f, pano, along, heading, camera, gain = options[0]
                 self._spend()
                 shots.append((self._shoot(pano, heading, camera.fov, 0.0, f"opening_{facing}", along=along),
                               f"from the start, {'AHEAD' if facing == 'ahead' else 'BEHIND'}-RIGHT"))
-        if not shots:
+        if not first and not shots:
             raise ToolError("no panorama near the start")
-        scanned, found = self._scan_all([p for p, _ in shots])
+        lines, seen = self._scan_all([p for p, _ in shots])
         for p, _ in shots:
             self._mark_seen_close(p)
         self._note_searched([p for p, _ in shots])
-        more, lines, seen = self._aimed(shots, [a for a in self._anchors() if abs(a[0] - start) >= SWEEP_TARGET_M])
-        return shots + more, scanned + lines, found + seen
+        shots = first + shots
+        aimed = {a for a, _, _ in evidence}
+        more, extra, also = self._aimed(shots, [a for a in self._anchors()
+                                                if a[0] not in aimed and abs(a[0] - start) >= SWEEP_TARGET_M])
+        return shots + more, scanned + lines + extra, found + seen + also
 
     def _aimed(self, shots: list[tuple[Photo, str]], anchors: list[tuple[float, str, bool]]
                ) -> tuple[list[tuple[Photo, str]], list[str], list[Photo]]:
@@ -1334,8 +1346,9 @@ class Session:
                 f"{p.date}. In view: {self._coverage(p)}.")
 
     def _shoot(self, pano: Panorama, heading: float, fov: float, pitch: float, toward: str, along: float,
-               shot: int = 0, parent: int | None = None, source: str = "static", tiles: int = 0) -> Photo:
-        width, height = ZOOM_SIZE if source == "tiles" else IMAGE_SIZE
+               shot: int = 0, parent: int | None = None, source: str = "static", tiles: int = 0,
+               size: tuple[int, int] = IMAGE_SIZE) -> Photo:
+        width, height = ZOOM_SIZE if source == "tiles" else size
         key = (f"{'t_' if source == 'tiles' else ''}{pano.pano_id}_{heading:.1f}_{fov:.1f}_{pitch:.1f}_"
                f"{width}x{height}.jpg")
         cached = self.image_cache / key
@@ -1355,32 +1368,34 @@ class Session:
         return photo
 
     def _photograph_stop(self, c: Candidate) -> list[Photo]:
-        photos: list[Photo] = []
         source = self._photo(c.confirm_photo or c.views[-1][0])
         bearing = next((b for i, b, _ in c.views if i == source.index), source.heading)
-        photos.append(self._shoot(self._pano(source.pano_id), bearing, STOP_CONTEXT_FOV[0], 0.0, "stop_photo",
-                                  along=source.along))
+        photos = [self._shoot(self._pano(source.pano_id), bearing, STOP_CONTEXT_FOV[0], 0.0, "stop_photo",
+                              along=source.along, size=self.stop_photo_size)]
         target = self.world.frame.to_xy(c.lat, c.lon)
-        wanted = self.world.path.point(c.along - STOP_PHOTO_BACK_M)
-        others = [p for p in self.world.panoramas if p.pano_id != source.pano_id and p.date == source.date
-                  and math.dist(self._xy(p), target) >= 6.0 and math.dist(self._xy(p), wanted) <= 25.0]
-        if others:
-            pano = min(others, key=lambda p: math.dist(self._xy(p), wanted))
-            heading = compass(target[0] - self._xy(pano)[0], target[1] - self._xy(pano)[1])
-            along = self.world.path.along_near(self._xy(pano), c.along, 40.0)
-            photos.append(self._shoot(pano, heading, STOP_CONTEXT_FOV[1], 0.0, "stop_photo", along=along))
-        across = self._photograph_across(c, source.date)
-        return photos + ([across] if across else [])
+        for back in (STOP_PHOTO_BACK_M, -STOP_PHOTO_BACK_M):
+            wanted = self.world.path.point(c.along - back)
+            others = [p for p in self.world.panoramas if p.pano_id != source.pano_id and p.date == source.date
+                      and math.dist(self._xy(p), target) >= 6.0 and math.dist(self._xy(p), wanted) <= 25.0]
+            if others:
+                pano = min(others, key=lambda p: math.dist(self._xy(p), wanted))
+                heading = compass(target[0] - self._xy(pano)[0], target[1] - self._xy(pano)[1])
+                along = self.world.path.along_near(self._xy(pano), c.along, 40.0)
+                photos.append(self._shoot(pano, heading, STOP_CONTEXT_FOV[1], 0.0, "stop_photo", along=along,
+                                          size=self.stop_photo_size))
+                break
+        return photos + self._photograph_sky(c, source.date)
 
-    def _photograph_across(self, c: Candidate, date: str) -> Photo | None:
+    def _photograph_sky(self, c: Candidate, date: str) -> list[Photo]:
         target = self.world.frame.to_xy(c.lat, c.lon)
-        near = [p for p in self.world.panoramas if p.date == date and math.dist(self._xy(p), target) <= ACROSS_PANO_M]
+        near = [p for p in self.world.panoramas if p.date == date and math.dist(self._xy(p), target) <= SKY_PANO_M]
         if not near:
-            return None
+            return []
         pano = min(near, key=lambda p: math.dist(self._xy(p), target))
-        heading = (self._travel_bearing(c.along) - 90.0) % 360
         along = self.world.path.along_near(self._xy(pano), c.along, 40.0)
-        return self._shoot(pano, heading, ACROSS_FOV, ACROSS_PITCH, "across_road", along=along)
+        travel = self._travel_bearing(c.along)
+        return [self._shoot(pano, (travel + turn) % 360, SKY_FOV, SKY_PITCH, "sky", along=along)
+                for turn in (0.0, 180.0)]
 
     def _find_bends(self) -> list[tuple[float, float]]:
         lo, hi = self.world.limits
@@ -1655,12 +1670,12 @@ class Session:
         lines.append(f"Budget: {EXPLORE_IMAGES} wide images (the opening sweeps below included; 1 per sweep) for "
                      f"looking broadly, {self.max_tiles} tiles for close views (a zoom or look_from costs about 2-4 tiles), "
                      f"{MAX_CONFIRMS} confirmations (free).")
-        lines.append(f"Below: the opening sweeps, taken for you (at most {MAX_OPENINGS}). When other stops' "
-                     "searches left evidence here (the same-name stop of the other direction found across the road, "
-                     "a sign seen from another stop's search), the openings are aimed only at that evidence. "
-                     "Otherwise: two from the start, AHEAD-RIGHT and BEHIND-RIGHT, then some aimed at other likely "
-                     "positions (another estimate of the position, the spot across the road from the same-name stop "
-                     "of the other direction). Each "
+        lines.append(f"Below: the opening sweeps, taken for you (at most {MAX_OPENINGS}). First any aimed at "
+                     "evidence other stops' searches left here (the same-name stop of the other direction found "
+                     "across the road, a sign seen from another stop's search), then two from the start, "
+                     "AHEAD-RIGHT and BEHIND-RIGHT, then some aimed at other likely positions (another estimate of "
+                     "the position, the spot across the road from the same-name stop of the other direction, a "
+                     "stop-like object in OpenStreetMap on this side). Each "
                      "caption says where it was aimed; a likely position no caption names was either in view of an "
                      "earlier one or is not checked yet.")
         return "\n".join(lines)
@@ -1842,7 +1857,7 @@ class Session:
                                 "zooms": sum(1 for p in self.photos if p.toward == "zoom"),
                                 "look_froms": sum(1 for p in self.photos if p.toward == "look_from"),
                                 "tiles": len(self.tiles_paid),
-                                "stop_photos": sum(1 for p in self.photos if p.toward in ("stop_photo", "across_road")),
+                                "stop_photos": sum(1 for p in self.photos if p.toward in ("stop_photo", "sky")),
                                 "confirms": self.confirms, "billed": self.billed}},
             "path": [list(w.latlon(p)) for p in w.path.points], "start_s": w.path.start_s,
             "starts": [asdict(s) for s in w.starts], "hints": [asdict(h) for h in w.hints],

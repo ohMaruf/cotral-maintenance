@@ -122,6 +122,8 @@ export function towardLabel(photo: ExplorationPhoto, photos: ExplorationPhoto[] 
       return 'sweep behind-right';
     case 'stop_photo':
       return 'stop photo';
+    case 'sky':
+      return 'tilted up for lamps';
     case 'look_from':
       return 'look from another panorama';
     case 'aimed':

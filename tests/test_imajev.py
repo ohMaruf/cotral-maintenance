@@ -123,6 +123,8 @@ def test_the_lamp_also_looks_across_the_road_when_the_scorer_has_room():
     assert [p["media"] for p in Q.lamp_photos([first], [ahead], *stop, [across], 2)] == ["s1", "w2"]
     assert [p["media"] for p in Q.lamp_photos([first], [], *stop, [across], 2)] == ["s1", "a"]
     assert "facing across the road" in Q.describe_photos([first, across], *stop)[1]
+    sky = {"media": "k", "toward": "sky", "heading": 0.0, "fov": 90.0, "lat": 42.0002, "lon": 12.0}
+    assert "tilted up" in Q.describe_photos([sky], *stop)[0]
 
 
 def write_readout(path, matrix):

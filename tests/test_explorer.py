@@ -231,7 +231,7 @@ def test_without_osm_a_candidate_is_placed_on_the_right_hand_sidewalk(session):
 
 
 def test_the_budget_leaves_room_for_the_stop_photos():
-    assert EXPLORE_IMAGES + STOP_PHOTOS == MAX_IMAGES == 23 and EXPLORE_IMAGES == 20
+    assert EXPLORE_IMAGES + STOP_PHOTOS == MAX_IMAGES == 24 and EXPLORE_IMAGES == 20
 
 
 def test_a_sweep_can_face_behind(session):
@@ -552,16 +552,27 @@ def test_submit_found_ends_the_search_and_photographs_the_stop(session):
     result = session.submit_found(1)
     stop_photos = [p for p in session.photos if p.toward == "stop_photo"]
     assert result.done and session.outcome["status"] == "found"
-    (across,) = [p for p in session.photos if p.toward == "across_road"]
-    assert len(stop_photos) + 1 == STOP_PHOTOS and len({p.pano_id for p in stop_photos}) == 2
+    sky = [p for p in session.photos if p.toward == "sky"]
+    assert len(stop_photos) + len(sky) == STOP_PHOTOS and len({p.pano_id for p in stop_photos}) == 2
+    assert all((p.width, p.height) == (640, 640) for p in stop_photos)
     assert session.outcome["stop_photos"] == [p.file for p in stop_photos]
-    assert session.outcome["across_photo"] == across.file
+    assert session.outcome["sky_photos"] == [p.file for p in sky]
     travel = session._travel_bearing(session.candidates[0].along)
-    assert abs(angle_diff(across.heading, travel - 90)) < 1 and across.fov == 90
+    assert [round(angle_diff(p.heading, travel)) % 360 for p in sky] == [0, 180]
+    assert all(p.pitch == 20 and p.fov == 90 and p.pano_id == sky[0].pano_id for p in sky)
     assert session.outcome["close_up"] == session.photos[3].file
     assert len(session.photos) <= MAX_IMAGES
     with pytest.raises(ToolError, match="over"):
         session.sweep(at_m=0)
+
+
+def test_with_free_images_the_stop_photos_are_1280_pixels(session):
+    session.__init__(session.world, session.run_dir, session.image_cache, session.metadata, session.fetch_image,
+                     session.confirmer, session.tile_source, free_images=True)
+    spot_and_confirm(session, fermata_or_bus_text="yes")
+    session.submit_found(1)
+    assert {(p.width, p.height) for p in session.photos if p.toward == "stop_photo"} == {(1280, 1280)}
+    assert {(p.width, p.height) for p in session.photos if p.toward == "sky"} == {(640, 640)}
 
 
 def test_the_stop_photos_are_kept_back_when_the_explorer_runs_out(session):
@@ -1417,7 +1428,7 @@ def test_a_found_partner_replaces_its_osm_and_timetable_openings(tmp_path):
     assert "(found)" in anchors[1][1]
 
 
-def test_evidence_from_other_searches_replaces_the_start_and_the_guesses_as_openings(tmp_path):
+def test_evidence_from_other_searches_comes_first_then_the_start_and_the_guesses(tmp_path):
     from cotral_maintenance.explorer.aerial import place_found
     s = scanning_session(tmp_path, FakeScanner())
     world = misplaced_osm_world()
@@ -1426,8 +1437,22 @@ def test_evidence_from_other_searches_replaces_the_start_and_the_guesses_as_open
                scanner=s.scanner)
     s.world.found = place_found(s.world, [("f2", "Test stop", *FRAME.to_latlon(420.0, 9.0))])
     result = s.begin()
-    assert s.explore_used == 1 and "aimed at +120 m: across the road from f2" in result.text
-    assert "opening sweep from the start" not in result.text and "aimed at +100 m" not in result.text
+    captions = [line for line in result.text.split("\n") if line.startswith("PHOTO")]
+    assert "aimed at +120 m: across the road from f2" in captions[0]
+    assert "from the start" in captions[1] and "aimed at +100 m: GTFS" in result.text
+    assert s.explore_used == 4
+
+
+def test_a_stop_like_osm_object_on_this_side_gets_an_opening_unless_it_is_another_stops(tmp_path):
+    s = scanning_session(tmp_path, FakeScanner())
+    world = misplaced_osm_world(partner=False)
+    world.hints = [Placed("OSM bus stop", "bus_stop", *FRAME.to_latlon(360.0, -6.0), 60.0, 6.0),
+                   Placed("OSM bus stop", "bus_stop", *FRAME.to_latlon(440.0, -6.0), 140.0, 6.0, "f9")]
+    world.others = [Placed("f9 Other stop", "stop", *FRAME.to_latlon(440.0, -9.0), 140.0, 9.0, "f9")]
+    s.__init__(world, s.run_dir, s.image_cache, s.metadata, s.fetch_image, s.confirmer, s.tile_source,
+               scanner=s.scanner)
+    assert [round(a) for a, *_ in s._anchors()] == [100, 60]
+    assert "in OpenStreetMap on this side" in s.begin().text
 
 
 def test_without_evidence_the_openings_fall_back_to_the_start_and_the_guesses(tmp_path):

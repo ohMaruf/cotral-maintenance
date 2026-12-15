@@ -102,6 +102,9 @@ def describe_photo(i: int, photo: dict, stop_lat: float, stop_lon: float, same_c
     if photo.get("toward") == "across_road":
         return (f"Photo {i}: wide view, {photo['fov']:.0f} degree field of view, from the road beside the stop, facing "
                 f"across the road: the stop is behind the camera, this shows the other side of the road")
+    if photo.get("toward") == "sky":
+        return (f"Photo {i}: wide view tilted up, {photo['fov']:.0f} degree field of view, from the road beside the "
+                f"stop, facing along the road: it shows the poles and lamps on both sides of the road near the stop")
     d = distance_m(photo["lat"], photo["lon"], stop_lat, stop_lon)
     x = frame_x(photo, stop_lat, stop_lon)
     view = "wide view" if photo["fov"] >= WIDE_FOV else "close view"

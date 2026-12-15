@@ -5,7 +5,7 @@ from cotral_maintenance.models import Stop
 from cotral_maintenance.runstore import RunStore
 
 from . import explorations as stored
-from .live import LiveSnapshot, LiveWork, live_url, photos_of
+from .live import LiveSnapshot, LiveWork, live_url
 from .schemas import (
     AddReport, Capture, Counts, ExplorationSummary, Photo, QueueItem, RouterState, RunningStop, StartPosition,
     StopDetail, StopHit,
@@ -137,8 +137,8 @@ class Service:
                         heading=p.get("heading"), fov=p.get("fov"), pitch=p.get("pitch"), width=p.get("width"),
                         height=p.get("height"), lat=p.get("lat"), lon=p.get("lon"), along=p.get("along"),
                         toward=p.get("toward"), stop_photo=p.get("file") in chosen)
-                  for p in photos_of(record) if isinstance(p.get("file"), str)]
-        aerial = record.get("aerial")
+                  for p in snapshot.photos if isinstance(p.get("file"), str)]
+        aerial = record.get("aerial") or ("aerial.jpg" if self.live.file(stop_id, "aerial.jpg") else None)
         return dict(outcome=stored.outcome_of(record), photos=sorted(photos, key=lambda p: p.index),
                     events=snapshot.events,
                     aerial_url=live_url(stop_id, aerial) if isinstance(aerial, str) and not stored.SHA.fullmatch(aerial) else None,
@@ -202,7 +202,7 @@ class Service:
     def _running_stop(self, stop_id: str, name: str, lat: float, lon: float, started_at: str | None,
                       cancelling: bool) -> RunningStop:
         live = self.live.snapshot(stop_id)
-        photos = sorted(photos_of(live.record), key=lambda p: p["index"]) if live else []
+        photos = live.photos if live else []
         last = next((p for p in reversed(photos) if isinstance(p.get("file"), str)), None)
         return RunningStop(
             stop_id=stop_id, name=name, lat=lat, lon=lon,

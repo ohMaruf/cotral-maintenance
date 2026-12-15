@@ -12,7 +12,8 @@ from .transcript import events_of, parse_lines
 Record = dict[str, Any]
 STOP_ID = re.compile(r"[\w][\w.-]*")
 IMAGE_SUFFIXES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
-Signature = tuple[tuple[int, int] | None, tuple[int, int] | None]
+Stat = tuple[int, int] | None
+Signature = tuple[Stat, Stat, Stat]
 
 
 def live_url(stop_id: str, relative: str) -> str:
@@ -30,6 +31,44 @@ def photos_of(record: Record | None) -> list[Record]:
     return [p for p in photos if isinstance(p, dict) and isinstance(p.get("index"), int)]
 
 
+def photo_of_file(name: str) -> Record | None:
+    path = Path(name)
+    if path.suffix.lower() not in IMAGE_SUFFIXES:
+        return None
+    parts = path.stem.split("_")
+    if len(parts) < 6 or not parts[0].isdigit():
+        return None
+    index, rest = int(parts[0]), parts[1:]
+    tile = rest[0] == "t"
+    if tile:
+        rest = rest[1:]
+    size = rest[-1].split("x")
+    try:
+        heading, fov, pitch = (float(v) for v in rest[-4:-1])
+        width, height = int(size[0]), int(size[1])
+    except (ValueError, IndexError):
+        return None
+    pano_id = "_".join(rest[:-4])
+    if not pano_id:
+        return None
+    return {"index": index, "pano_id": pano_id, "heading": heading, "fov": fov, "pitch": pitch, "width": width,
+            "height": height, "file": f"photos/{path.name}", "toward": "tile view" if tile else None}
+
+
+def disk_photos(folder: Path) -> list[Record]:
+    try:
+        names = [p.name for p in (folder / "photos").iterdir() if p.is_file()]
+    except OSError:
+        return []
+    return [photo for name in sorted(names) if (photo := photo_of_file(name)) is not None]
+
+
+def merge_photos(recorded: list[Record], on_disk: list[Record]) -> list[Record]:
+    by_index = {p["index"]: p for p in on_disk}
+    by_index.update({p["index"]: p for p in recorded})
+    return [by_index[i] for i in sorted(by_index)]
+
+
 @dataclass(frozen=True)
 class LiveSnapshot:
     stop_id: str
@@ -37,13 +76,10 @@ class LiveSnapshot:
     lines: list[Record]
     events: list[AgentEvent]
     signature: Signature
-
-    @property
-    def photos(self) -> list[Record]:
-        return photos_of(self.record)
+    photos: list[Record]
 
 
-def _stat(path: Path) -> tuple[int, int] | None:
+def _stat(path: Path) -> Stat:
     try:
         info = path.stat()
     except OSError:
@@ -77,8 +113,8 @@ class LiveWork:
         folder = self.folder(stop_id)
         if folder is None or not folder.is_dir():
             return None
-        signature = (_stat(folder / "record.json"), _stat(folder / "transcript.jsonl"))
-        if signature == (None, None):
+        signature = (_stat(folder / "record.json"), _stat(folder / "transcript.jsonl"), _stat(folder / "photos"))
+        if signature[:2] == (None, None):
             return None
         with self._lock:
             cached = self._cache.get(stop_id)
@@ -90,8 +126,9 @@ class LiveWork:
         except OSError:
             text = ""
         lines = parse_lines(text)
-        known = {p["index"] for p in photos_of(record)}
-        snapshot = LiveSnapshot(stop_id, record, lines, events_of(lines, known or None), signature)
+        photos = merge_photos(photos_of(record), disk_photos(folder))
+        known = {p["index"] for p in photos}
+        snapshot = LiveSnapshot(stop_id, record, lines, events_of(lines, known or None), signature, photos)
         with self._lock:
             self._cache[stop_id] = snapshot
         return snapshot

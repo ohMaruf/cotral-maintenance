@@ -1,9 +1,11 @@
 import json
+import os
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from cotral_dashboard.live import LiveWork, live_url
+from cotral_dashboard.live import LiveWork, live_url, photo_of_file
 
 from .conftest import write_live
 
@@ -123,3 +125,28 @@ def test_api_live_rejects_traversal_in_stop_id(view_client, run):
     write_live(run.root, "s1")
     assert view_client.get("/api/live/..%2fs1/photos/01_x.jpg").status_code == 404
     assert view_client.get("/api/live/../s1/photos/01_x.jpg").status_code == 404
+
+
+def test_photo_file_names_parse_with_underscores_in_the_pano_id():
+    assert photo_of_file("12_t_ZjLOZEONjBs5lO3fE_U_Bg_308.7_10.0_1.7_512x512.jpg") == {
+        "index": 12, "pano_id": "ZjLOZEONjBs5lO3fE_U_Bg", "heading": 308.7, "fov": 10.0, "pitch": 1.7, "width": 512,
+        "height": 512, "file": "photos/12_t_ZjLOZEONjBs5lO3fE_U_Bg_308.7_10.0_1.7_512x512.jpg", "toward": "tile view"}
+    opening = photo_of_file("01_-A7mHdUO9AMKn9YSWvUgIg_5.9_110.0_-2.0_640x640.jpg")
+    assert opening["pano_id"] == "-A7mHdUO9AMKn9YSWvUgIg" and opening["pitch"] == -2.0 and opening["toward"] is None
+    assert photo_of_file("01_1.jpg") is None and photo_of_file("notes.txt") is None
+
+
+def test_photos_on_disk_show_before_the_first_record(tmp_path):
+    folder = tmp_path / "work" / "f1"
+    (folder / "photos").mkdir(parents=True)
+    (folder / "transcript.jsonl").write_text("")
+    (folder / "photos" / "01_pano_5.0_110.0_0.0_640x640.jpg").write_bytes(b"x")
+    live = LiveWork(tmp_path)
+    assert [p["index"] for p in live.snapshot("f1").photos] == [1]
+    (folder / "photos" / "02_t_pano_6.0_10.0_1.0_512x512.jpg").write_bytes(b"x")
+    os.utime(folder / "photos", ns=(time.time_ns() + 10**9,) * 2)
+    assert [p["index"] for p in live.snapshot("f1").photos] == [1, 2]
+    (folder / "record.json").write_text(json.dumps({"photos": [
+        {"index": 2, "file": "photos/02_t_pano_6.0_10.0_1.0_512x512.jpg", "toward": "zoom", "along": 12.0}]}))
+    photos = live.snapshot("f1").photos
+    assert [p.get("toward") for p in photos] == [None, "zoom"]

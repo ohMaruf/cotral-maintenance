@@ -5,7 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from cotral_dashboard.live import LiveWork, live_url, photo_of_file
+from cotral_dashboard.live import LiveWork, last_seen, live_url, photo_of_file
 
 from .conftest import write_live
 
@@ -150,3 +150,11 @@ def test_photos_on_disk_show_before_the_first_record(tmp_path):
         {"index": 2, "file": "photos/02_t_pano_6.0_10.0_1.0_512x512.jpg", "toward": "zoom", "along": 12.0}]}))
     photos = live.snapshot("f1").photos
     assert [p.get("toward") for p in photos] == [None, "zoom"]
+
+
+def test_last_seen_is_the_last_image_shown_to_the_model():
+    photos = [{"index": 1, "file": "photos/01.jpg"}, {"index": 2, "file": "photos/02.jpg"}]
+    record = {"events": [{"photos": ["photos/01.jpg", "maps/m1.png"]}, {"photos": []}, {"photos": None}]}
+    assert last_seen(record, photos) == "maps/m1.png"
+    assert last_seen({"events": [{"photos": []}]}, photos) == "photos/02.jpg"
+    assert last_seen(None, []) is None

@@ -67,6 +67,12 @@ def test_exploration_summary_fields(view_client, run):
     assert item["gtfs_lat"] == pytest.approx(41.95)
 
 
+def test_cover_is_the_confirmed_close_up(view_client, run):
+    shas = store_exploration(run)
+    run.query("UPDATE explorations SET record = json_set(record, '$.outcome.close_up', ?)", (shas["p1"],))
+    assert view_client.get("/api/explorations").json()[0]["cover_url"] == f"/api/media/{shas['p1']}"
+
+
 def test_search(view_client, run):
     store_exploration(run)
     hits = view_client.get("/api/stops/search?q=stop 5").json()

@@ -69,6 +69,17 @@ def merge_photos(recorded: list[Record], on_disk: list[Record]) -> list[Record]:
     return [by_index[i] for i in sorted(by_index)]
 
 
+def last_seen(record: Record | None, photos: list[Record]) -> str | None:
+    events = (record or {}).get("events")
+    for event in reversed(events if isinstance(events, list) else []):
+        shown = event.get("photos") if isinstance(event, dict) else None
+        files = [f for f in shown or [] if isinstance(f, str) and Path(f).suffix.lower() in IMAGE_SUFFIXES]
+        if files:
+            return files[-1]
+    files = [p["file"] for p in photos if isinstance(p.get("file"), str)]
+    return files[-1] if files else None
+
+
 @dataclass(frozen=True)
 class LiveSnapshot:
     stop_id: str
@@ -77,6 +88,10 @@ class LiveSnapshot:
     events: list[AgentEvent]
     signature: Signature
     photos: list[Record]
+
+    @property
+    def last_seen(self) -> str | None:
+        return last_seen(self.record, self.photos)
 
 
 def _stat(path: Path) -> Stat:

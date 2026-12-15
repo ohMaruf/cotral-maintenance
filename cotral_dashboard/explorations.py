@@ -12,7 +12,7 @@ SUMMARY_SQL = """
     SELECT e.stop_id, s.name, s.gtfs_lat, s.gtfs_lon, e.status, e.reason, e.lat, e.lon, e.evidence, e.turns,
            e.seconds, e.finished_at,
            (SELECT COUNT(*) FROM photos p WHERE p.stop_id = e.stop_id) AS photos,
-           COALESCE(json_extract(e.stop_photos, '$[0]'),
+           COALESCE(json_extract(e.record, '$.outcome.close_up'), json_extract(e.stop_photos, '$[0]'),
                     (SELECT p.media FROM photos p WHERE p.stop_id = e.stop_id ORDER BY p.idx DESC LIMIT 1)) AS cover
     FROM explorations e JOIN stops s USING (stop_id)
     {where} ORDER BY e.finished_at DESC, e.stop_id LIMIT ?"""

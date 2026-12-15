@@ -1,4 +1,5 @@
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+export const SLOTS = 4;
 export const SERVER_URL = "ws://127.0.0.1:8766";
 export const MIN_VFOV = 15;
 export const MAX_VFOV = 90;
@@ -7,6 +8,7 @@ export interface Hello {
   type: "hello";
   version: number;
   extension: string;
+  slots: number;
 }
 
 export interface CaptureRequest {

@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Cotral Street View Capture",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Captures Street View views for the Cotral maintenance research harness.",
   "minimum_chrome_version": "120",
-  "permissions": ["webRequest", "alarms"],
+  "permissions": ["webRequest", "alarms", "debugger"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [

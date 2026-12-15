@@ -2,10 +2,12 @@ import base64
 import io
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
 from PIL import Image
+from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
 from cotral_maintenance.browser.compose import Shot
@@ -24,8 +26,9 @@ def png(image: Image.Image) -> str:
 
 
 class FakeExtension:
-    def __init__(self, port: int, tiles: FakeTiles, answer=None) -> None:
+    def __init__(self, port: int, tiles: FakeTiles, answer=None, slots: int = 1) -> None:
         self.tiles = tiles
+        self.slots = slots
         self.answer = answer or self.render
         self.requests: list[dict] = []
         self.ready = threading.Event()
@@ -46,13 +49,18 @@ class FakeExtension:
 
     def run(self, port: int) -> None:
         with connect(f"ws://127.0.0.1:{port}", max_size=None) as ws:
-            ws.send(json.dumps({"type": "hello", "version": 1, "extension": "fake"}))
+            ws.send(json.dumps({"type": "hello", "version": 2, "extension": "fake", "slots": self.slots}))
             self.ready.set()
+            pending = []
             for raw in ws:
                 request = json.loads(raw)
                 if request["type"] == "capture":
                     self.requests.append(request)
-                    ws.send(json.dumps(self.answer(request)))
+                    pending.append(request)
+                    if len(pending) == self.slots:
+                        for waiting in pending:
+                            ws.send(json.dumps(self.answer(waiting)))
+                        pending.clear()
 
 
 @pytest.fixture
@@ -100,6 +108,23 @@ def test_extension_errors_are_raised(server):
 
     with pytest.raises(CaptureError, match="timeout: still grey"):
         server.capture("pano", Shot(10, 0, 40, 800, 800))
+
+
+def test_captures_run_in_parallel_up_to_the_slots_the_extension_offers(server):
+    extension = FakeExtension(server.port, FakeTiles(geometry()), slots=3)
+    shot = Shot(10.0, 0.0, 60.0, 400, 300)
+
+    with ThreadPoolExecutor(3) as pool:
+        captured = list(pool.map(lambda pano: server.capture(pano, shot), ["pano"] * 3))
+
+    assert len(captured) == len(extension.requests) == 3
+
+
+def test_an_extension_of_the_old_protocol_is_refused(server):
+    with connect(f"ws://127.0.0.1:{server.port}") as ws:
+        ws.send(json.dumps({"type": "hello", "version": 1, "extension": "old"}))
+        with pytest.raises(ConnectionClosed):
+            ws.recv(timeout=5)
 
 
 def test_capturing_without_an_extension_times_out():

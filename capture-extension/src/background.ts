@@ -1,18 +1,19 @@
 import { reconnectDelay } from "./backoff";
-import { capture, toError } from "./capture";
-import { PROTOCOL_VERSION, SERVER_URL, type CaptureError, type CaptureRequest, type ExtensionMessage, type ServerMessage } from "./protocol";
+import { Slot, capture, toError } from "./capture";
+import { Pool } from "./pool";
+import { PROTOCOL_VERSION, SERVER_URL, SLOTS, type CaptureError, type CaptureRequest, type ExtensionMessage, type ServerMessage } from "./protocol";
 import type { Status } from "./status";
 import { validateRequest } from "./validate";
 
 const PING_MS = 20000;
 const RECONNECT_ALARM = "reconnect";
 
-const status: Status = { connected: false, current: null, done: 0, last_error: null };
+const status: Status = { connected: false, busy: 0, done: 0, last_error: null };
 let socket: WebSocket | null = null;
 let attempt = 0;
 let pingTimer: ReturnType<typeof setInterval> | undefined;
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-let queue: Promise<void> = Promise.resolve();
+const pool = new Pool(Array.from({ length: SLOTS }, (_, index) => new Slot(index)));
 
 function send(ws: WebSocket, message: ExtensionMessage): void {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
@@ -30,7 +31,7 @@ function connect(): void {
   ws.onopen = () => {
     attempt = 0;
     status.connected = true;
-    send(ws, { type: "hello", version: PROTOCOL_VERSION, extension: chrome.runtime.getManifest().name });
+    send(ws, { type: "hello", version: PROTOCOL_VERSION, extension: chrome.runtime.getManifest().name, slots: SLOTS });
     pingTimer = setInterval(() => send(ws, { type: "ping" }), PING_MS);
   };
   ws.onmessage = (event) => onMessage(ws, String(event.data));
@@ -38,7 +39,6 @@ function connect(): void {
     if (socket !== ws) return;
     socket = null;
     status.connected = false;
-    status.current = null;
     clearInterval(pingTimer);
     scheduleReconnect();
   };
@@ -48,21 +48,21 @@ function fail(id: string, code: CaptureError["code"], message: string): CaptureE
   return { type: "error", id, code, message };
 }
 
-async function process(ws: WebSocket, request: CaptureRequest): Promise<void> {
+async function process(slot: Slot, ws: WebSocket, request: CaptureRequest): Promise<void> {
   if (socket !== ws) return;
-  status.current = request.id;
+  status.busy++;
   const invalid = validateRequest(request);
   let reply: ExtensionMessage;
   if (invalid) {
     reply = fail(request.id, "bad_request", invalid);
   } else {
     try {
-      reply = await capture(request);
+      reply = await capture(slot, request);
     } catch (error) {
       reply = toError(request.id, error);
     }
   }
-  status.current = null;
+  status.busy--;
   if (reply.type === "captured") status.done++;
   if (reply.type === "error") status.last_error = `${reply.code}: ${reply.message}`;
   send(ws, reply);
@@ -76,7 +76,7 @@ function onMessage(ws: WebSocket, raw: string): void {
     return;
   }
   if (message.type === "capture") {
-    queue = queue.then(() => process(ws, message)).catch(() => undefined);
+    pool.run((slot) => process(slot, ws, message)).catch(() => undefined);
   }
 }
 

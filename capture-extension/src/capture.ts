@@ -5,7 +5,7 @@ import { framesMatch, isBlank } from "./image";
 import { QuietTracker } from "./quiet";
 import { buildPanoUrl, isConsentUrl, parsePanoUrl } from "./url";
 import { viewMismatch } from "./view";
-import { correctedOuterSize, sizeMatches, type Size } from "./viewport";
+import { sizeMatches, type Size } from "./viewport";
 
 class CaptureFailure extends Error {
   constructor(
@@ -20,140 +20,166 @@ interface Frame {
   base64: string;
   width: number;
   height: number;
-  blank: boolean;
   pixels: Uint8ClampedArray;
 }
 
 const POLL_MS = 200;
 const STABLE_GAP_MS = 500;
-const tracker = new QuietTracker();
-let windowId: number | undefined;
-let tabId: number | undefined;
+const DEBUGGER_VERSION = "1.3";
+const WINDOW = { width: 480, height: 360, gap: 30, columns: 2 };
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const requestFilter: chrome.webRequest.RequestFilter = {
   urls: ["https://*.googleapis.com/*", "https://*.ggpht.com/*", "https://*.google.com/*"],
   types: ["image", "xmlhttprequest"],
 };
 
+const byTab = new Map<number, Slot>();
+
 chrome.webRequest.onBeforeRequest.addListener((d) => {
-  if (d.tabId === tabId) tracker.start(d.requestId, d.url);
+  byTab.get(d.tabId)?.tracker.start(d.requestId, d.url);
 }, requestFilter);
 chrome.webRequest.onCompleted.addListener((d) => {
-  if (d.tabId === tabId) tracker.finish(d.requestId);
+  byTab.get(d.tabId)?.tracker.finish(d.requestId);
 }, requestFilter);
 chrome.webRequest.onErrorOccurred.addListener((d) => {
-  if (d.tabId === tabId) tracker.finish(d.requestId);
+  byTab.get(d.tabId)?.tracker.finish(d.requestId);
 }, requestFilter);
+chrome.debugger.onDetach.addListener((source) => {
+  const slot = source.tabId === undefined ? undefined : byTab.get(source.tabId);
+  if (slot) slot.attached = false;
+});
+chrome.windows.onRemoved.addListener((windowId) => {
+  for (const slot of byTab.values()) if (slot.windowId === windowId) slot.forget();
+});
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export class Slot {
+  readonly tracker = new QuietTracker();
+  windowId: number | undefined;
+  tabId: number | undefined;
+  attached = false;
+  private emulated: Size | null = null;
 
-async function ensureWindow(viewport: Size): Promise<void> {
-  if (windowId !== undefined) {
-    try {
-      const existing = await chrome.windows.get(windowId, { populate: true });
-      const id = existing.tabs?.[0]?.id;
-      if (id !== undefined) {
-        tabId = id;
-        return;
+  constructor(readonly index: number) {}
+
+  forget(): void {
+    if (this.tabId !== undefined) byTab.delete(this.tabId);
+    this.windowId = undefined;
+    this.tabId = undefined;
+    this.attached = false;
+    this.emulated = null;
+  }
+
+  private target(): chrome.debugger.Debuggee {
+    return { tabId: this.tabId! };
+  }
+
+  private send<T>(method: string, params: object = {}): Promise<T> {
+    return chrome.debugger.sendCommand(this.target(), method, params) as Promise<T>;
+  }
+
+  async ensureWindow(): Promise<void> {
+    if (this.windowId !== undefined) {
+      try {
+        const existing = await chrome.windows.get(this.windowId, { populate: true });
+        if (existing.tabs?.[0]?.id === this.tabId) return;
+      } catch {
+        this.forget();
       }
+    }
+    const created = await chrome.windows.create({
+      type: "popup",
+      url: "about:blank",
+      width: WINDOW.width,
+      height: WINDOW.height,
+      left: (this.index % WINDOW.columns) * (WINDOW.width + WINDOW.gap),
+      top: Math.floor(this.index / WINDOW.columns) * (WINDOW.height + WINDOW.gap),
+      focused: false,
+    });
+    this.windowId = created?.id;
+    this.tabId = created?.tabs?.[0]?.id;
+    if (this.windowId === undefined || this.tabId === undefined) {
+      throw new CaptureFailure("capture_failed", "could not create the capture window");
+    }
+    byTab.set(this.tabId, this);
+  }
+
+  async ensureDebugger(viewport: Size): Promise<void> {
+    if (!this.attached) {
+      await chrome.debugger.attach(this.target(), DEBUGGER_VERSION);
+      this.attached = true;
+      this.emulated = null;
+      await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    }
+    if (!this.emulated || !sizeMatches(this.emulated, viewport)) {
+      await this.send("Emulation.setDeviceMetricsOverride", {
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: 0,
+        mobile: false,
+      });
+      this.emulated = viewport;
+    }
+  }
+
+  async probe(hide: boolean): Promise<ProbeReply | null> {
+    try {
+      return (await chrome.tabs.sendMessage(this.tabId!, { type: "probe", hide })) as ProbeReply;
     } catch {
-      windowId = undefined;
+      return null;
     }
   }
-  const created = await chrome.windows.create({
-    type: "popup",
-    url: "about:blank",
-    width: viewport.width,
-    height: viewport.height + 100,
-    focused: false,
-  });
-  windowId = created?.id;
-  tabId = created?.tabs?.[0]?.id;
-  if (windowId === undefined || tabId === undefined) {
-    throw new CaptureFailure("capture_failed", "could not create the capture window");
+
+  navigate(url: string): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let sawLoading = false;
+      const finish = (action: () => void) => {
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(listener);
+        action();
+      };
+      const timer = setTimeout(
+        () => finish(() => reject(new CaptureFailure("timeout", "page did not finish loading"))),
+        CAPTURE_TIMEOUT_MS,
+      );
+      const listener = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
+        if (id !== this.tabId) return;
+        if (info.status === "loading") sawLoading = true;
+        if (info.status === "complete" && sawLoading) finish(resolve);
+      };
+      chrome.tabs.onUpdated.addListener(listener);
+      chrome.tabs.update(this.tabId!, { url }).catch((error) => finish(() => reject(error)));
+    });
   }
-}
 
-async function probe(hide: boolean): Promise<ProbeReply | null> {
-  try {
-    return (await chrome.tabs.sendMessage(tabId!, { type: "probe", hide })) as ProbeReply;
-  } catch {
-    return null;
-  }
-}
-
-function navigate(url: string): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    let sawLoading = false;
-    const finish = (action: () => void) => {
-      clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(listener);
-      action();
-    };
-    const timer = setTimeout(
-      () => finish(() => reject(new CaptureFailure("timeout", "page did not finish loading"))),
-      CAPTURE_TIMEOUT_MS,
-    );
-    const listener = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
-      if (id !== tabId) return;
-      if (info.status === "loading") sawLoading = true;
-      if (info.status === "complete" && sawLoading) finish(resolve);
-    };
-    chrome.tabs.onUpdated.addListener(listener);
-    chrome.tabs.update(tabId!, { url }).catch((error) => finish(() => reject(error)));
-  });
-}
-
-async function fitViewport(target: Size): Promise<void> {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const reply = await probe(false);
-    if (reply && sizeMatches(reply.inner, target)) return;
-    if (reply && attempt < 4) {
-      const outer = await chrome.windows.get(windowId!);
-      const next = correctedOuterSize({ width: outer.width!, height: outer.height! }, reply.inner, target);
-      await chrome.windows.update(windowId!, next);
+  async checkViewport(target: Size): Promise<void> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const reply = await this.probe(false);
+      if (reply && sizeMatches(reply.inner, target)) return;
+      await sleep(300);
     }
-    await sleep(300);
+    throw new CaptureFailure("capture_failed", `page viewport could not be set to ${target.width}x${target.height}`);
   }
-  throw new CaptureFailure("capture_failed", `page viewport could not be set to ${target.width}x${target.height}`);
+
+  async shoot(): Promise<Frame> {
+    let data: string;
+    try {
+      ({ data } = await this.send<{ data: string }>("Page.captureScreenshot", { format: "png" }));
+    } catch (error) {
+      throw new CaptureFailure("capture_failed", `screenshot failed: ${error instanceof Error ? error.message : error}`);
+    }
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    if (isBlank(pixels)) throw new CaptureFailure("capture_failed", "captured frame was blank");
+    return { base64: data, width: bitmap.width, height: bitmap.height, pixels };
+  }
 }
 
-async function grab(): Promise<Frame | null> {
-  let dataUrl: string;
-  try {
-    dataUrl = await chrome.tabs.captureVisibleTab(windowId!, { format: "png" });
-  } catch {
-    return null;
-  }
-  const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  const context = canvas.getContext("2d")!;
-  context.drawImage(bitmap, 0, 0);
-  const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-  return {
-    base64: dataUrl.slice(dataUrl.indexOf(",") + 1),
-    width: bitmap.width,
-    height: bitmap.height,
-    blank: isBlank(pixels),
-    pixels,
-  };
-}
-
-async function shoot(): Promise<Frame> {
-  const first = await grab();
-  if (first && !first.blank) return first;
-  const previous = await chrome.windows.getLastFocused();
-  await chrome.windows.update(windowId!, { focused: true });
-  await sleep(400);
-  const second = await grab();
-  if (previous.id !== undefined && previous.id !== windowId) {
-    await chrome.windows.update(previous.id, { focused: true }).catch(() => undefined);
-  }
-  if (!second || second.blank) throw new CaptureFailure("capture_failed", "captured frame was blank");
-  return second;
-}
-
-export async function capture(request: CaptureRequest): Promise<Captured> {
+export async function capture(slot: Slot, request: CaptureRequest): Promise<Captured> {
   const started = Date.now();
   const expected: RenderedView = {
     pano_id: request.pano_id,
@@ -161,16 +187,17 @@ export async function capture(request: CaptureRequest): Promise<Captured> {
     pitch: request.pitch,
     vfov: request.vfov,
   };
-  await ensureWindow(request.viewport);
-  tracker.reset();
-  await navigate(buildPanoUrl(request));
-  await fitViewport(request.viewport);
+  await slot.ensureWindow();
+  await slot.ensureDebugger(request.viewport);
+  slot.tracker.reset();
+  await slot.navigate(buildPanoUrl(request));
+  await slot.checkViewport(request.viewport);
 
   for (;;) {
-    const tab = await chrome.tabs.get(tabId!);
+    const tab = await chrome.tabs.get(slot.tabId!);
     const url = tab.url ?? "";
     const consent = isConsentUrl(url);
-    const reply = consent ? null : await probe(true);
+    const reply = consent ? null : await slot.probe(true);
     const parsed = parsePanoUrl(url);
     const step = decide(expected, {
       elapsedMs: Date.now() - started,
@@ -178,31 +205,31 @@ export async function capture(request: CaptureRequest): Promise<Captured> {
       loaded: tab.status === "complete",
       parsed,
       hasCanvas: reply?.has_canvas ?? false,
-      quiet: tracker.isQuiet() && tracker.total > 0,
+      quiet: slot.tracker.isQuiet() && slot.tracker.total > 0,
     });
     if (step.kind === "wait") {
       await sleep(POLL_MS);
       continue;
     }
     if (step.kind === "fail") {
-      const busy = step.code === "timeout" ? `; open requests: ${tracker.busyUrls().join(", ") || "none"}` : "";
+      const busy = step.code === "timeout" ? `; open requests: ${slot.tracker.busyUrls().join(", ") || "none"}` : "";
       throw new CaptureFailure(step.code, step.message + busy);
     }
 
-    await probe(true);
+    await slot.probe(true);
     await sleep(150);
-    const before = await shoot();
+    const before = await slot.shoot();
     await sleep(STABLE_GAP_MS);
-    const frame = await shoot();
+    const frame = await slot.shoot();
     if (!framesMatch(before.pixels, frame.pixels)) {
       await sleep(POLL_MS);
       continue;
     }
-    const after = await chrome.tabs.get(tabId!);
+    const after = await chrome.tabs.get(slot.tabId!);
     const finalView = parsePanoUrl(after.url ?? "");
     const mismatch = finalView ? viewMismatch(expected, finalView) : "page URL has no panorama view";
     if (mismatch) throw new CaptureFailure("wrong_view", mismatch);
-    const final = await probe(false);
+    const final = await slot.probe(false);
     return {
       type: "captured",
       id: request.id,

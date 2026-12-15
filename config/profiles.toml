@@ -39,7 +39,7 @@ inherit = "local-smoke"
 inherit = false
 dialect = "claude-code"
 model = "haiku"
-concurrency = 2
+concurrency = 4
 server = { kind = "none" }
 
 

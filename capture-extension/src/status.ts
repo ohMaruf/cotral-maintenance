@@ -1,6 +1,6 @@
 export interface Status {
   connected: boolean;
-  current: string | null;
+  busy: number;
   done: number;
   last_error: string | null;
 }

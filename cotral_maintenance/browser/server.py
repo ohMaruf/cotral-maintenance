@@ -21,7 +21,7 @@ from .compose import Shot
 logger = logging.getLogger(__name__)
 logging.getLogger("websockets").setLevel(logging.INFO)
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 HOST = "127.0.0.1"
 PORT = 8766
 CONNECT_TIMEOUT_S = 300.0
@@ -65,7 +65,7 @@ class CaptureServer:
         self._connect_timeout_s = connect_timeout_s
         self._capture_timeout_s = capture_timeout_s
         self._ids = itertools.count(1)
-        self._lock = threading.Lock()
+        self._slots = threading.BoundedSemaphore(1)
         self._connected = threading.Condition()
         self._connection: ServerConnection | None = None
         self._replies: dict[str, queue.Queue] = {}
@@ -112,9 +112,11 @@ class CaptureServer:
             logger.warning("Capture extension refused: %s", hello)
             connection.close()
             return
-        logger.info("Capture extension connected (%s)", hello.get("extension"))
+        slots = max(1, int(hello.get("slots", 1)))
+        logger.info("Capture extension connected (%s, %d capture slots)", hello.get("extension"), slots)
         with self._connected:
             self._connection = connection
+            self._slots = threading.BoundedSemaphore(slots)
             self._connected.notify_all()
         try:
             for raw in connection:
@@ -133,17 +135,17 @@ class CaptureServer:
                 reply.put({"type": "error", "code": "disconnected", "message": "the extension disconnected"})
             logger.warning("Capture extension disconnected")
 
-    def _wait_for_connection(self) -> ServerConnection:
+    def _wait_for_connection(self) -> tuple[ServerConnection, threading.BoundedSemaphore]:
         with self._connected:
             if self._connection is None:
                 logger.info("No capture extension connected: open Chrome with the extension loaded")
             if not self._connected.wait_for(lambda: self._connection is not None, timeout=self._connect_timeout_s):
                 raise CaptureError(f"no capture extension connected within {self._connect_timeout_s:.0f} s")
-            return self._connection
+            return self._connection, self._slots
 
     def capture(self, pano_id: str, shot: Shot) -> Captured:
-        with self._lock:
-            connection = self._wait_for_connection()
+        connection, slots = self._wait_for_connection()
+        with slots:
             request_id = str(next(self._ids))
             reply: queue.Queue = queue.Queue()
             self._replies[request_id] = reply

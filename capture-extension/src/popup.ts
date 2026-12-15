@@ -7,7 +7,7 @@ function set(id: string, text: string): void {
 async function refresh(): Promise<void> {
   const status = (await chrome.runtime.sendMessage({ type: "status" })) as Status;
   set("connection", status.connected ? "connected" : "waiting for the harness");
-  set("current", status.current ?? "idle");
+  set("current", status.busy ? `${status.busy} capturing` : "idle");
   set("done", String(status.done));
   set("error", status.last_error ?? "none");
 }

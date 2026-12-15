@@ -10,6 +10,7 @@ from pathlib import Path
 
 SCHEMA_VERSION = 2
 
+NO_STOP_LINKS = frozenset({"motorway_link", "trunk_link"})
 BUS_HIGHWAYS = frozenset({
     "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
     "secondary_link", "tertiary", "tertiary_link", "unclassified", "residential", "living_street",
@@ -72,9 +73,15 @@ def road_no_stop(tags: Mapping[str, str]) -> str:
         return "roundabout"
     if highway == "motorway":
         return "motorway"
-    if highway.endswith("_link"):
+    if highway in NO_STOP_LINKS:
         return "slip road"
     return ""
+
+
+def no_stop_reason(road: Road) -> str:
+    if road.no_stop == "slip road" and road.highway not in NO_STOP_LINKS:
+        return ""
+    return road.no_stop
 
 
 def point_no_stop(tags: Mapping[str, str]) -> str:

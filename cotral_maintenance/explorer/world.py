@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from ..caches import MetadataCache
 from ..osm_match import OsmMatch, match_osm
-from ..osm_store import NoStopPoint, OsmStore, Road, bbox_around
+from ..osm_store import NoStopPoint, OsmStore, Road, bbox_around, no_stop_reason
 from ..roadpath import LocalFrame, RoadGraph, match
 from ..routes import Service, clip
 from ..stops import Stop, is_cotral_stop
@@ -29,6 +29,7 @@ ROAD_MATCH_M = 8.0
 ROAD_ALIGN_DEG = 30.0
 NO_STOP_POINT_M = 10.0
 EVIDENCE_M = 15.0
+START_SPARED_M = 50.0
 
 
 @dataclass(frozen=True)
@@ -272,7 +273,7 @@ def no_stop_stretches(path: PathFrame, frame: LocalFrame, roads: list[Road], poi
         for a, b in zip(pts, pts[1:]):
             if max(a[0], b[0]) >= box[0] and min(a[0], b[0]) <= box[2] and max(a[1], b[1]) >= box[1] \
                     and min(a[1], b[1]) <= box[3]:
-                segments.append((r.no_stop, a, b))
+                segments.append((no_stop_reason(r), a, b))
     why = [""] * len(samples)
     for i, (a, p) in enumerate(zip(samples, xy, strict=True)):
         bearing = path.bearing(a)
@@ -291,8 +292,8 @@ def no_stop_stretches(path: PathFrame, frame: LocalFrame, roads: list[Road], poi
         for i, p in enumerate(xy):
             if not why[i] and math.dist(p, centre) <= NO_STOP_POINT_M:
                 why[i] = q.kind
-    for i, p in enumerate(xy):
-        if any(math.dist(p, e) <= EVIDENCE_M for e in evidence):
+    for i, (a, p) in enumerate(zip(samples, xy, strict=True)):
+        if abs(a) <= START_SPARED_M or any(math.dist(p, e) <= EVIDENCE_M for e in evidence):
             why[i] = ""
     out: list[tuple[float, float, str]] = []
     for a, reason in zip(samples, why, strict=True):

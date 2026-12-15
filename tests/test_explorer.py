@@ -1563,6 +1563,24 @@ def test_no_stop_stretches_come_from_osm_tags_and_points_but_not_junctions():
     assert [why for *_, why in spared] == ["roundabout"]
 
 
+def test_only_motorway_and_trunk_links_are_no_stop_and_never_near_the_start():
+    from cotral_maintenance.explorer.world import no_stop_stretches
+    from cotral_maintenance.osm_store import Road, road_no_stop
+
+    def road(way, x0, x1, highway):
+        return Road(way, highway, "", 0, (way, way + 100),
+                    (FRAME.to_latlon(x0, 0.0), FRAME.to_latlon(x1, 0.0)), road_no_stop({"highway": highway}))
+
+    path = PathFrame([(0.0, 0.0), (600.0, 0.0)], start_s=300.0)
+    roads = [road(1, 0, 100, "primary_link"), road(2, 100, 200, "trunk_link"), road(3, 200, 450, "motorway_link"),
+             road(4, 450, 600, "secondary_link")]
+    out = no_stop_stretches(path, FRAME, roads, [], -300.0, 300.0, [])
+    assert [(round(a), round(b), why) for a, b, why in out] == [(-199, -51, "slip road"), (51, 149, "slip road")]
+    stale = [Road(1, "primary_link", "", 0, (1, 2), (FRAME.to_latlon(0.0, 0.0), FRAME.to_latlon(600.0, 0.0)),
+                  "slip road")]
+    assert no_stop_stretches(path, FRAME, stale, [], -300.0, 300.0, []) == []
+
+
 def test_a_no_stop_stretch_is_never_swept_and_holds_no_odds(tmp_path):
     world = straight_world()
     world.no_stop = [(60.0, 80.0, "roundabout")]

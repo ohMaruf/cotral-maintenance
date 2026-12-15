@@ -1,4 +1,7 @@
+import gzip
+import json
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from cotral_maintenance.models import Stop
@@ -46,6 +49,12 @@ class Service:
         self.router = router
         self.profile = profile
         self.images = images
+
+    @cached_property
+    def stops_gzip(self) -> bytes:
+        rows = [[s.stop_id, s.name, round(s.lat, 6), round(s.lon, 6)]
+                for s in sorted(self.all_stops.values(), key=lambda s: s.stop_id)]
+        return gzip.compress(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode(), mtime=0)
 
     def _require_router(self) -> "Router":
         if self.router is None:

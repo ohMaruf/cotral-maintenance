@@ -82,6 +82,15 @@ def test_search(view_client, run):
     assert view_client.get("/api/stops/search?q=zzzz").json() == []
 
 
+def test_all_stops_are_compact_rows(view_client):
+    zipped = view_client.get("/api/stops")
+    assert zipped.status_code == 200 and zipped.headers["content-encoding"] == "gzip"
+    rows = zipped.json()
+    assert len(rows) == 6 and rows[0][0] == "s0" and len(rows[0]) == 4
+    plain = view_client.get("/api/stops", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers and plain.json() == rows
+
+
 def test_search_is_capped(view_client):
     assert len(view_client.get("/api/stops/search?q=stop").json()) == 6
 

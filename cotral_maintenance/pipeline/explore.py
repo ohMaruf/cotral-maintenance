@@ -86,13 +86,49 @@ def explorer_description(spec: ModelSpec) -> dict:
     return described
 
 
+def slot_pairs(spec: ModelSpec) -> queue.Queue:
+    slots: queue.Queue = queue.Queue()
+    for worker in range(spec.concurrency):
+        slots.put((2 * worker, 2 * worker + 1) if spec.dialect == "llamacpp" else (None, None))
+    return slots
+
+
+def explore_one(ctx: ExploreContext, row: dict, shapes: dict, slots: queue.Queue,
+                cancel: threading.Event | None = None) -> str:
+    stop_id = row["stop_id"]
+    reservation = None if ctx.capturer else \
+        ctx.ledger.reserve(ctx.key_id, {"static": MAX_IMAGES, "tiles": MAX_TILES + MAX_SCAN_TILES})
+    slot_pair = slots.get()
+    billed = {"static": 0, "tiles": 0}
+    try:
+        return explore_stop(ctx, row, shapes, slot_pair, billed, cancel)
+    except ApiError as error:
+        if error.fatal:
+            ctx.stop(f"Google refused a request: {error}")
+            raise
+        logger.warning("%s: a Google request failed (%s); not stored, explored again next run", stop_id, error)
+        return "failed"
+    except CaptureError as error:
+        ctx.stop(f"the browser capture failed: {error}")
+        logger.error("%s: the browser capture failed (%s); not stored, explored again next run. Stopping: "
+                     "keep the display on and the capture window visible", stop_id, error)
+        return "failed"
+    except CotralMaintenanceError as error:
+        logger.warning("%s: %s; not stored, explored again next run", stop_id, error)
+        return "failed"
+    finally:
+        slots.put(slot_pair)
+        if reservation is not None:
+            ctx.ledger.settle(reservation, billed)
+            for api, n in billed.items():
+                ctx.run.add_usage(reservation.month, ctx.key_id, api, n)
+
+
 def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, str], None] | None = None) -> dict:
     rows = {i: ctx.run.stop(i) for i in stop_ids}
     shape_ids = {s["shape_id"] for r in rows.values() for s in r["services"]}
     shapes = load_shapes(ctx.paths.gtfs, shape_ids) if shape_ids else {}
-    slots: queue.Queue = queue.Queue()
-    for worker in range(ctx.spec.concurrency):
-        slots.put((2 * worker, 2 * worker + 1) if ctx.spec.dialect == "llamacpp" else (None, None))
+    slots = slot_pairs(ctx.spec)
     counts: dict[str, int] = {}
     budget_out = threading.Event()
 
@@ -100,38 +136,13 @@ def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, st
         if ctx.stop_event.is_set() or budget_out.is_set():
             return "skipped"
         try:
-            reservation = None if ctx.capturer else \
-                ctx.ledger.reserve(ctx.key_id, {"static": MAX_IMAGES, "tiles": MAX_TILES + MAX_SCAN_TILES})
+            return explore_one(ctx, rows[stop_id], shapes, slots)
         except BudgetExhausted as error:
             if not budget_out.is_set():
                 logger.warning("Google budget: %s. No more stops are started; re-run next month (or raise the cap).",
                                error)
             budget_out.set()
             return "skipped"
-        slot_pair = slots.get()
-        billed = {"static": 0, "tiles": 0}
-        try:
-            return explore_stop(ctx, rows[stop_id], shapes, slot_pair, billed)
-        except ApiError as error:
-            if error.fatal:
-                ctx.stop(f"Google refused a request: {error}")
-                raise
-            logger.warning("%s: a Google request failed (%s); not stored, explored again next run", stop_id, error)
-            return "failed"
-        except CaptureError as error:
-            ctx.stop(f"the browser capture failed: {error}")
-            logger.error("%s: the browser capture failed (%s); not stored, explored again next run. Stopping: "
-                         "keep the display on and the capture window visible", stop_id, error)
-            return "failed"
-        except CotralMaintenanceError as error:
-            logger.warning("%s: %s; not stored, explored again next run", stop_id, error)
-            return "failed"
-        finally:
-            slots.put(slot_pair)
-            if reservation is not None:
-                ctx.ledger.settle(reservation, billed)
-                for api, n in billed.items():
-                    ctx.run.add_usage(reservation.month, ctx.key_id, api, n)
 
     with ThreadPoolExecutor(ctx.spec.concurrency, thread_name_prefix="explore") as pool:
         futures = {pool.submit(task, i): i for i in stop_ids}
@@ -175,8 +186,12 @@ def progress_line(stop_id: str, entry: dict) -> None:
 
 
 def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int | None, int | None],
-                 billed: dict[str, int]) -> str:
+                 billed: dict[str, int], cancel: threading.Event | None = None) -> str:
     stop_id = row["stop_id"]
+
+    def should_stop() -> bool:
+        return ctx.stop_event.is_set() or (cancel is not None and cancel.is_set())
+
     work = ctx.run.root / "work" / stop_id
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -220,11 +235,11 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
         references = [ctx.paths.reference_sign, *ctx.paths.lookalikes]
         if cli:
             agent = CliExplorer(spec.dialect, spec.model, PROMPT.read_text(), references, draw_map, ROOT,
-                                ctx.max_turns or MAX_TURNS, should_stop=ctx.stop_event.is_set)
+                                ctx.max_turns or MAX_TURNS, should_stop=should_stop)
             ended, turns = agent.run(session, work, log, client)
         else:
             agent = Explorer(client, PROMPT.read_text(), references, draw_map, explorer_slot,
-                             should_stop=ctx.stop_event.is_set)
+                             should_stop=should_stop)
             if ctx.max_turns:
                 agent.max_turns = ctx.max_turns
             ended, turns = agent.run(session, log)

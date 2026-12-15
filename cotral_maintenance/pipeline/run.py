@@ -89,72 +89,117 @@ def host_info() -> dict:
     return info
 
 
-def run_pipeline(req: RunRequest, paths: Paths) -> dict:
+@dataclass
+class Opened:
+    req: RunRequest
+    paths: Paths
+    run: RunStore
+    seq: int
+    all_stops: dict[str, Stop]
+    servers: Servers
+    google: GoogleKey | None = None
+    kid: str | None = None
+    ledger: UsageLedger | None = None
+    osm: OsmStore | None = None
+    ctx: ExploreContext | None = None
+
+    def select(self, stops: list[Stop]) -> int:
+        return select_into_run(self.run, stops, self.paths.gtfs)
+
+    def ingest(self, stop_ids: list[str]) -> dict:
+        todo = self.run.pending("ingest", stop_ids)
+        if not todo:
+            return {}
+        logger.info("Ingest: %d stops", len(todo))
+        google = self.google
+        counts = ingest(self.run, todo, list(self.all_stops.values()), self.osm, RawStore(self.paths.cache / "places_raw"),
+                        lambda: PlacesClient(google.api_key, 20.0, google.referrer), self.ledger, self.kid)
+        self.run.add_usage(this_month(), self.kid, "places", counts.get("places_fetched", 0))
+        return counts
+
+    def close(self, status: str, counts: dict) -> None:
+        self.servers.stop()
+        if self.ctx and self.ctx.capturer:
+            self.ctx.capturer.close()
+        self.run.end_invocation(self.seq, status, counts)
+        self.run.close()
+
+
+def open_run(req: RunRequest, paths: Paths) -> Opened:
     stops_file = paths.gtfs / "stops.txt"
     all_stops = {s.stop_id: s for s in _load_all_stops(stops_file)}
     run = RunStore(paths.runs / req.run_id, create=True)
-    counts: dict = {}
-    status = "error"
-    ctx = None
     code = V.pipeline()
     seq = run.begin_invocation(host_info(), {"run_id": req.run_id, "profile": req.profile.name,
                                              "phases": list(req.phases), "chunk": req.chunk, "force": list(req.force),
                                              "allow_mixed": req.allow_mixed, "max_turns": req.max_turns, "images": req.images,
                                              "stops": None if req.stops is None else len(req.stops)}, code["git"],
                                {"package": code["package"]})
-    servers = Servers(req.profile, paths, run.logs_dir)
+    opened = Opened(req, paths, run, seq, all_stops, Servers(req.profile, paths, run.logs_dir))
     try:
         _check_inputs(run, stops_file, req.allow_new_gtfs)
         run.set_meta(f"profile:{seq}", {"name": req.profile.name, "description": req.profile.description,
                                         "explorer": req.profile.explorer.describe(),
                                         "scorer": req.profile.scorer.describe()})
+    except BaseException:
+        opened.close("error", {})
+        raise
+    return opened
+
+
+def prepare(opened: Opened, targets: list[str]) -> None:
+    req, paths, run = opened.req, opened.paths, opened.run
+    google = GoogleKey.from_env() if {"ingest", "explore"} & set(req.phases) else None
+    kid = key_id(google.api_key) if google else None
+    ledger = UsageLedger(paths.cache / "usage.sqlite", req.caps)
+    if google and not req.local_usage:
+        reported = google_usage.fetch()
+        elsewhere = ledger.account_for(kid, reported.used)
+        logger.info("Google usage this month (project %s): %s; not counted on this machine: %s; left: %s",
+                    reported.project, reported.used, elsewhere, ledger.remaining(kid))
+    elif google:
+        logger.warning("--local-usage: counting only this machine's requests (left: %s)", ledger.remaining(kid))
+    osm = OsmStore(paths.osm_store)
+    if not paths.osm_store.is_file():
+        raise FileNotFoundError(f"no OSM store at {paths.osm_store}: run `cotral osm download` and "
+                                f"`cotral osm build` first")
+    _stamp_versions(run, opened.seq, req, paths, osm, V.pipeline()["package"], targets)
+    opened.google, opened.kid, opened.ledger, opened.osm = google, kid, ledger, osm
+
+    if "explore" not in req.phases:
+        return
+    if req.images == "browser":
+        metadata = open_metadata_cache(paths.cache, WebsitePanoLookup().get_metadata,
+                                       "streetview_metadata_website.sqlite")
+    else:
+        lookup_client = StreetViewClient(google.api_key, 20.0, google.referrer)
+        metadata = open_metadata_cache(paths.cache, lookup_client.get_metadata)
+    capturer = CaptureServer() if req.images == "browser" else None
+    if capturer:
+        capturer.start()
+    opened.ctx = ExploreContext(run, paths, google, kid, req.profile.explorer, opened.all_stops, osm, metadata, ledger,
+                                max_turns=req.max_turns, capturer=capturer)
+
+
+def run_pipeline(req: RunRequest, paths: Paths) -> dict:
+    opened = open_run(req, paths)
+    run = opened.run
+    counts: dict = {}
+    status = "error"
+    try:
         if req.stops is not None:
-            counts["selected"] = select_into_run(run, req.stops, paths.gtfs)
+            counts["selected"] = opened.select(req.stops)
         targets = [s.stop_id for s in req.stops] if req.stops is not None else run.stop_ids()
         for phase in req.force:
             run.forget(phase, targets)
-
-        google = GoogleKey.from_env() if {"ingest", "explore"} & set(req.phases) else None
-        kid = key_id(google.api_key) if google else None
-        ledger = UsageLedger(paths.cache / "usage.sqlite", req.caps)
-        if google and not req.local_usage:
-            reported = google_usage.fetch()
-            elsewhere = ledger.account_for(kid, reported.used)
-            logger.info("Google usage this month (project %s): %s; not counted on this machine: %s; left: %s",
-                        reported.project, reported.used, elsewhere, ledger.remaining(kid))
-        elif google:
-            logger.warning("--local-usage: counting only this machine's requests (left: %s)", ledger.remaining(kid))
-        osm = OsmStore(paths.osm_store)
-        if not paths.osm_store.is_file():
-            raise FileNotFoundError(f"no OSM store at {paths.osm_store}: run `cotral osm download` and "
-                                    f"`cotral osm build` first")
-        _stamp_versions(run, seq, req, paths, osm, code["package"], targets)
-
+        prepare(opened, targets)
         if "ingest" in req.phases:
-            todo = run.pending("ingest", targets)
-            if todo:
-                logger.info("Ingest: %d stops", len(todo))
-                counts["ingest"] = ingest(
-                    run, todo, list(all_stops.values()), osm, RawStore(paths.cache / "places_raw"),
-                    lambda: PlacesClient(google.api_key, 20.0, google.referrer), ledger, kid)
-                run.add_usage(this_month(), kid, "places", counts["ingest"].get("places_fetched", 0))
+            ingested = opened.ingest(targets)
+            if ingested:
+                counts["ingest"] = ingested
 
-        metadata = None
-        if "explore" in req.phases:
-            if req.images == "browser":
-                metadata = open_metadata_cache(paths.cache, WebsitePanoLookup().get_metadata,
-                                               "streetview_metadata_website.sqlite")
-            else:
-                lookup_client = StreetViewClient(google.api_key, 20.0, google.referrer)
-                metadata = open_metadata_cache(paths.cache, lookup_client.get_metadata)
-        capturer = CaptureServer() if metadata and req.images == "browser" else None
-        if capturer:
-            capturer.start()
-        ctx = ExploreContext(run, paths, google, kid, req.profile.explorer, all_stops, osm, metadata, ledger,
-                             max_turns=req.max_turns, capturer=capturer) \
-            if metadata else None
+        ctx = opened.ctx
         scorer = make_scorer(req.profile.scorer, paths) if "score" in req.phases else None
-
         budget_left = True
         step = max(req.chunk, 1)
         for start in range(0, len(targets), step):
@@ -162,7 +207,7 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
             ingested = {r["stop_id"] for r in run.query("SELECT stop_id FROM starts")}
             to_explore = [i for i in run.pending("explore", chunk) if i in ingested]
             if ctx and budget_left and to_explore:
-                servers.ensure("explorer")
+                opened.servers.ensure("explorer")
                 c = explore(ctx, to_explore)
                 _add(counts, "explore", c)
                 budget_left = not c.get("skipped")
@@ -170,7 +215,7 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
                     raise RuntimeError(f"exploration stopped (see the log): {ctx.stop_reason or 'stopped'}")
             to_score = scorable(run, chunk)
             if scorer and to_score:
-                servers.ensure("scorer")
+                opened.servers.ensure("scorer")
                 _add(counts, "score", score(run, scorer, chunk))
             if to_explore or to_score:
                 path, n = write_results(run)
@@ -185,11 +230,7 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
         logger.warning("Interrupted. Re-run the same command to resume; finished stops are kept.")
         raise
     finally:
-        servers.stop()
-        if ctx and ctx.capturer:
-            ctx.capturer.close()
-        run.end_invocation(seq, status, counts)
-        run.close()
+        opened.close(status, counts)
 
 
 def phase_versions(req: RunRequest, paths: Paths, osm: OsmStore, gtfs_sha256: str) -> dict[str, dict]:

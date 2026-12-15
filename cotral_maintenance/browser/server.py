@@ -66,6 +66,7 @@ class CaptureServer:
         self._capture_timeout_s = capture_timeout_s
         self._ids = itertools.count(1)
         self._slots = threading.BoundedSemaphore(1)
+        self.slot_count = 0
         self._connected = threading.Condition()
         self._connection: ServerConnection | None = None
         self._replies: dict[str, queue.Queue] = {}
@@ -80,6 +81,10 @@ class CaptureServer:
 
     def __exit__(self, *exc_info: object) -> None:
         self.close()
+
+    @property
+    def connected(self) -> bool:
+        return self._connection is not None
 
     @property
     def port(self) -> int:
@@ -117,6 +122,7 @@ class CaptureServer:
         with self._connected:
             self._connection = connection
             self._slots = threading.BoundedSemaphore(slots)
+            self.slot_count = slots
             self._connected.notify_all()
         try:
             for raw in connection:

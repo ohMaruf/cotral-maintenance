@@ -332,8 +332,8 @@ class RunStore:
                           f"WHERE t.stop_id IS NULL ORDER BY s.position")
         ids = [r["stop_id"] for r in rows]
         if stop_ids is not None:
-            wanted = set(stop_ids)
-            ids = [i for i in ids if i in wanted]
+            waiting = set(ids)
+            ids = [i for i in dict.fromkeys(stop_ids) if i in waiting]
         return ids
 
     def forget(self, phase: str, stop_ids: Iterable[str]) -> None:

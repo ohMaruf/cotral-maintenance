@@ -56,6 +56,7 @@ def test_pending_follows_each_phase(run):
     assert run.start("f1")["osm"] == {"osm_id": "n1"}
     run.put_exploration(exploration("f1"), [], [])
     assert run.pending("explore", ["f1", "f2"]) == ["f2"]
+    assert run.pending("explore", ["f4", "f1", "f2", "f4"]) == ["f4", "f2"]
 
 
 def test_media_is_content_addressed(run):

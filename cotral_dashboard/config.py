@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DIST = Path("dashboard/dist/dashboard/browser")
+DEFAULT_DIST = Path("dashboard/dist")
 
 
 def repo_path(path: Path | str) -> Path:

@@ -10,9 +10,11 @@ import {
   createComponent,
   effect,
   inject,
+  signal,
   untracked,
   viewChild,
 } from '@angular/core';
+import { LucideSquareDashedMousePointer } from '@lucide/angular';
 import * as L from 'leaflet';
 import { DashboardStore } from '../../core/dashboard.store';
 import {
@@ -25,7 +27,11 @@ import {
   isCluster,
   viewportFeatures,
 } from '../../core/stop-cluster';
+import { isStateVisible, modeFor, stopsInBounds } from '../../core/selection';
+import { SelectionService } from '../../core/selection.service';
 import { MapStop, sameMapStops } from '../../core/stop-state';
+import { MapLegend } from './map-legend';
+import { SelectionPanel } from './selection-panel';
 import { StopPopup } from './stop-popup';
 
 function color(name: string): string {
@@ -37,20 +43,27 @@ type StopOptions = L.CircleMarkerOptions & { stopId?: string };
 @Component({
   selector: 'app-stop-map',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [LucideSquareDashedMousePointer, MapLegend, SelectionPanel],
   template: `
     <section aria-label="Map of stops">
       <div #host class="map"></div>
-      <ul class="legend" aria-label="Legend">
-        <li><i class="ring"></i>running, 500 m ring</li>
-        <li><i class="dot queued"></i>queued</li>
-        <li><i class="dot found"></i>found</li>
-        <li><i class="dot not_found"></i>not found</li>
-        <li><i class="dot no_imagery"></i>no imagery</li>
-        <li><i class="dot error"></i>error</li>
-        <li><i class="dot hollow"></i>failed or cancelled</li>
-        <li><i class="dot grey"></i>not explored</li>
-        <li><i class="dot cl"></i>group of stops, click to zoom</li>
-      </ul>
+      <button
+        type="button"
+        class="tool"
+        [class.on]="selection.tool()"
+        [attr.aria-pressed]="selection.tool()"
+        aria-keyshortcuts="s"
+        title="Select area (s). Or hold Shift and drag. Shift adds, Alt removes."
+        (click)="selection.toggleTool()"
+      >
+        <svg lucideSquareDashedMousePointer size="16" aria-hidden="true"></svg>
+        <span>Select area</span>
+      </button>
+      @if (selection.tool()) {
+        <p class="hint" role="status">Drag a box. Shift adds, Alt removes, Esc clears.</p>
+      }
+      <app-map-legend [clusters]="clusterCount()" />
+      <app-selection-panel />
     </section>
   `,
   styles: `
@@ -60,80 +73,52 @@ type StopOptions = L.CircleMarkerOptions & { stopId?: string };
       border: 1px solid var(--line);
       border-radius: var(--radius-lg);
       overflow: hidden;
-      flex: 1 0 340px;
+      flex: 1 0 460px;
       display: flex;
       flex-direction: column;
       background: var(--surface);
     }
     .map {
       flex: 1;
-      min-height: 340px;
+      min-height: 460px;
     }
-    .legend {
+    .tool {
       position: absolute;
-      z-index: 500;
-      left: 8px;
-      bottom: 8px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px 12px;
-      padding: 4px 8px;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--surface);
-      font-size: 12px;
-      max-width: calc(100% - 16px);
-    }
-    li {
+      z-index: 510;
+      top: 84px;
+      left: 10px;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-    }
-    i {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-    }
-    .ring {
-      border: 2px dashed var(--accent);
-      width: 12px;
-      height: 12px;
-    }
-    .queued {
-      background: var(--accent);
-      width: 7px;
-      height: 7px;
-    }
-    .found {
-      background: var(--found);
-    }
-    .not_found {
-      background: var(--notfound);
-    }
-    .no_imagery {
-      background: var(--noimagery);
-    }
-    .error {
-      background: var(--error);
-    }
-    .grey {
-      background: var(--ink-3);
-      opacity: 0.6;
-      width: 6px;
-      height: 6px;
-    }
-    .hollow {
-      background: transparent;
-      border: 2px solid var(--error);
-      width: 10px;
-      height: 10px;
-    }
-    .cl {
-      border: 2px solid var(--ink-3);
+      gap: 6px;
+      height: 30px;
+      padding: 0 9px 0 8px;
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
       background: var(--surface);
-      width: 12px;
-      height: 12px;
+      font-weight: 500;
+      cursor: pointer;
+
+      &:hover {
+        background: var(--surface-3);
+      }
+
+      &.on {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+    }
+    .hint {
+      position: absolute;
+      z-index: 510;
+      top: 120px;
+      left: 10px;
+      margin: 0;
+      padding: 3px 8px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      font-size: 12px;
     }
   `,
 })
@@ -141,6 +126,8 @@ export class StopMap {
   private readonly store = inject(DashboardStore);
   private readonly injector = inject(EnvironmentInjector);
   private readonly appRef = inject(ApplicationRef);
+  protected readonly selection = inject(SelectionService);
+  protected readonly clusterCount = signal(0);
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   private map: L.Map | null = null;
   private index: StopIndex | null = null;
@@ -150,6 +137,15 @@ export class StopMap {
   private readonly canvas = L.canvas({ padding: 0.4, tolerance: 3 });
   private readonly clusterLayer = L.layerGroup();
   private readonly marks = L.featureGroup();
+  private readonly selLayer = L.layerGroup();
+  private drag: {
+    x: number;
+    y: number;
+    el: HTMLElement;
+    frame: number;
+    cx: number;
+    cy: number;
+  } | null = null;
   private readonly runningLayer = L.featureGroup();
   private readonly tip = L.tooltip({ direction: 'top', offset: [0, -6], opacity: 0.95 });
 
@@ -170,20 +166,27 @@ export class StopMap {
 
   constructor() {
     afterNextRender(() => {
-      const map = L.map(this.host().nativeElement, { zoomControl: true, attributionControl: true });
+      const map = L.map(this.host().nativeElement, {
+        zoomControl: true,
+        attributionControl: true,
+        boxZoom: false,
+      });
       this.map = map;
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap contributors',
       }).addTo(map);
       this.clusterLayer.addTo(map);
+      this.selLayer.addTo(map);
       this.marks.addTo(map);
       this.runningLayer.addTo(map);
       map.setView([41.46, 12.9], 11);
       map.on('moveend', () => this.schedule());
+      map.getContainer().addEventListener('mousedown', this.onDown, true);
       this.rebuildIndex();
       this.redrawMarks();
       this.redrawRunning();
+      this.redrawSelection();
     });
     effect(() => {
       this.unexplored();
@@ -197,7 +200,25 @@ export class StopMap {
       this.runningKey();
       untracked(() => this.redrawRunning());
     });
+    effect(() => {
+      this.selection.hidden();
+      untracked(() => {
+        this.schedule();
+        this.redrawMarks();
+        this.redrawRunning();
+      });
+    });
+    effect(() => {
+      this.selection.ids();
+      this.store.stopsById();
+      untracked(() => this.redrawSelection());
+    });
+    effect(() => {
+      const on = this.selection.tool();
+      untracked(() => this.map?.getContainer().classList.toggle('selecting', on));
+    });
     inject(DestroyRef).onDestroy(() => {
+      this.endDrag();
       cancelAnimationFrame(this.frame);
       this.popupCleanup?.();
       this.map?.remove();
@@ -225,13 +246,20 @@ export class StopMap {
     if (!map) return;
     this.clusterLayer.clearLayers();
     const index = this.index;
-    if (!index) return;
+    const hidden = this.selection.hidden();
+    if (!index || hidden.has('unexplored')) {
+      this.clusterCount.set(0);
+      return;
+    }
+    let clusters = 0;
     const b = map.getBounds();
     const bounds: Bounds = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
     const grey = color('--ink-3');
     for (const feature of viewportFeatures(index, bounds, map.getZoom())) {
       const [lon, lat] = feature.geometry.coordinates;
       if (isCluster(feature)) {
+        if (hidden.has('cluster')) continue;
+        clusters += 1;
         const count = feature.properties.point_count;
         const size = clusterSize(count);
         const el = document.createElement('div');
@@ -261,6 +289,7 @@ export class StopMap {
         marker.addTo(this.clusterLayer);
       }
     }
+    this.clusterCount.set(clusters);
   }
 
   private bind(marker: L.Marker | L.CircleMarker, id: string, name: string): void {
@@ -309,13 +338,16 @@ export class StopMap {
   private redrawMarks(): void {
     if (!this.map) return;
     this.marks.clearLayers();
-    for (const s of this.marked()) this.addState(s, this.marks);
+    const hidden = this.selection.hidden();
+    for (const s of this.marked())
+      if (isStateVisible(s.state, hidden)) this.addState(s, this.marks);
     this.fit();
   }
 
   private redrawRunning(): void {
     if (!this.map) return;
     this.runningLayer.clearLayers();
+    if (this.selection.hidden().has('running')) return;
     const accent = color('--accent');
     for (const r of this.store.running()) {
       L.circle([r.lat, r.lon], {
@@ -347,6 +379,97 @@ export class StopMap {
     });
     this.bind(marker, s.id, s.name);
     marker.addTo(group);
+  }
+
+  private redrawSelection(): void {
+    if (!this.map) return;
+    this.selLayer.clearLayers();
+    const byId = this.store.stopsById();
+    const ring = color('--select');
+    for (const id of this.selection.ids()) {
+      const s = byId.get(id);
+      if (!s) continue;
+      L.circleMarker([s.lat, s.lon], {
+        radius: 8,
+        color: ring,
+        weight: 2.5,
+        fill: false,
+        renderer: this.canvas,
+        interactive: false,
+      }).addTo(this.selLayer);
+    }
+  }
+
+  private readonly onDown = (event: MouseEvent): void => {
+    const map = this.map;
+    if (!map || event.button !== 0) return;
+    if (!(this.selection.tool() || event.shiftKey || event.altKey)) return;
+    if ((event.target as HTMLElement).closest('.leaflet-control, .leaflet-popup')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const container = map.getContainer();
+    const point = map.mouseEventToContainerPoint(event);
+    const el = document.createElement('div');
+    el.className = 'marquee';
+    container.appendChild(el);
+    this.drag = { x: point.x, y: point.y, el, frame: 0, cx: point.x, cy: point.y };
+    document.addEventListener('mousemove', this.onMove);
+    document.addEventListener('mouseup', this.onUp);
+    document.addEventListener('keydown', this.onDragKey, true);
+  };
+
+  private readonly onMove = (event: MouseEvent): void => {
+    const drag = this.drag;
+    if (!drag || !this.map) return;
+    const p = this.map.mouseEventToContainerPoint(event);
+    drag.cx = p.x;
+    drag.cy = p.y;
+    if (drag.frame) return;
+    drag.frame = requestAnimationFrame(() => {
+      drag.frame = 0;
+      const left = Math.min(drag.x, drag.cx);
+      const top = Math.min(drag.y, drag.cy);
+      drag.el.style.transform = `translate(${left}px, ${top}px)`;
+      drag.el.style.width = `${Math.abs(drag.cx - drag.x)}px`;
+      drag.el.style.height = `${Math.abs(drag.cy - drag.y)}px`;
+    });
+  };
+
+  private readonly onUp = (event: MouseEvent): void => {
+    const drag = this.drag;
+    const map = this.map;
+    if (!drag || !map) return;
+    const p = map.mouseEventToContainerPoint(event);
+    const moved = Math.abs(p.x - drag.x) > 4 || Math.abs(p.y - drag.y) > 4;
+    this.endDrag();
+    if (!moved) return;
+    const sw = map.containerPointToLatLng([Math.min(p.x, drag.x), Math.max(p.y, drag.y)]);
+    const ne = map.containerPointToLatLng([Math.max(p.x, drag.x), Math.min(p.y, drag.y)]);
+    const hidden = this.selection.hidden();
+    const found = stopsInBounds(this.store.mapStops(), [sw.lng, sw.lat, ne.lng, ne.lat], (s) =>
+      isStateVisible(s.state, hidden),
+    );
+    this.selection.select(
+      found.map((s) => s.id),
+      modeFor(event),
+    );
+  };
+
+  private readonly onDragKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    this.endDrag();
+  };
+
+  private endDrag(): void {
+    const drag = this.drag;
+    document.removeEventListener('mousemove', this.onMove);
+    document.removeEventListener('mouseup', this.onUp);
+    document.removeEventListener('keydown', this.onDragKey, true);
+    if (!drag) return;
+    cancelAnimationFrame(drag.frame);
+    drag.el.remove();
+    this.drag = null;
   }
 
   private fit(): void {

@@ -31,10 +31,14 @@ import {
         <dd>Add stops</dd>
         <dt><kbd>p</kbd></dt>
         <dd>Pause or resume the router</dd>
+        <dt><kbd>s</kbd></dt>
+        <dd>Turn the map's select-area tool on or off</dd>
+        <dt>Shift, Alt</dt>
+        <dd>Shift+drag on the map adds stops to the selection, Alt+drag removes them</dd>
         <dt><kbd>?</kbd></dt>
         <dd>Show or hide this list</dd>
         <dt><kbd>Esc</kbd></dt>
-        <dd>Close the panel, viewer or menu</dd>
+        <dd>Close the panel, viewer or menu, or clear the map selection</dd>
         <dt><kbd>←</kbd> <kbd>→</kbd></dt>
         <dd>Previous or next photo in the viewer</dd>
       </dl>

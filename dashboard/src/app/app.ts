@@ -4,6 +4,7 @@ import { RouterOutlet } from '@angular/router';
 import { LucideWifiOff, LucideX } from '@lucide/angular';
 import { DashboardStore } from './core/dashboard.store';
 import { ToastService } from './core/toast.service';
+import { SelectionService } from './core/selection.service';
 import { UiService } from './core/ui.service';
 import { AddDrawer } from './features/add/add-drawer';
 import { ShortcutHelp } from './shared/shortcut-help';
@@ -24,6 +25,7 @@ export class App {
   protected readonly store = inject(DashboardStore);
   protected readonly ui = inject(UiService);
   protected readonly toasts = inject(ToastService);
+  private readonly selection = inject(SelectionService);
 
   constructor() {
     this.store.start();
@@ -35,6 +37,15 @@ export class App {
         return;
       }
       if (isEditable(event.target) || this.ui.viewerOpen()) return;
+      if (event.key === 'Escape' && !this.ui.addOpen() && this.selection.ids().size > 0) {
+        this.selection.clear();
+        return;
+      }
+      if (event.key === 's') {
+        event.preventDefault();
+        this.selection.toggleTool();
+        return;
+      }
       if (event.key === 'a') {
         event.preventDefault();
         this.ui.openAdd();

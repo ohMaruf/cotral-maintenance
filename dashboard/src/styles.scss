@@ -27,6 +27,7 @@
   --error: #b3261e;
   --error-soft: #fbe3e1;
   --live: #137443;
+  --select: #c4157a;
   --scrim: rgb(10 12 16 / 0.55);
   --shadow: 0 8px 30px rgb(10 12 16 / 0.22);
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
@@ -59,6 +60,7 @@
     --error: #ff8077;
     --error-soft: #3b1a18;
     --live: #55c88c;
+    --select: #ff6ec4;
     --scrim: rgb(0 0 0 / 0.7);
     --shadow: 0 8px 30px rgb(0 0 0 / 0.5);
   }
@@ -388,4 +390,18 @@ textarea.field {
     background: transparent;
     border: 2px solid var(--error);
   }
+}
+
+.leaflet-container.selecting {
+  cursor: crosshair;
+}
+
+.marquee {
+  position: absolute;
+  z-index: 650;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  border: 1.5px solid var(--select);
+  background: color-mix(in srgb, var(--select) 14%, transparent);
 }

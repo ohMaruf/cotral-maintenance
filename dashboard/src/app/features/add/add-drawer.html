@@ -16,24 +16,7 @@
 
     @if (report(); as r) {
       <div class="body">
-        <p class="summary">{{ total(r) }} stop ids checked.</p>
-        @for (g of groups; track g.key) {
-          @if (r[g.key].length > 0) {
-            <section class="group">
-              <h3>
-                <span class="badge" [class]="'badge ' + g.tone">{{ r[g.key].length }}</span>
-                {{ g.label }}
-              </h3>
-              <ul>
-                @for (id of r[g.key]; track id) {
-                  <li>
-                    <span class="mono">{{ id }}</span> <span class="muted">{{ nameOf(id) }}</span>
-                  </li>
-                }
-              </ul>
-            </section>
-          }
-        }
+        <app-add-report [report]="r" [names]="names()" />
       </div>
       <footer>
         <button type="button" class="btn" (click)="more()">Add more</button>

@@ -17,25 +17,12 @@ import { AddReport, StopHit } from '../../core/api.types';
 import { DashboardStore } from '../../core/dashboard.store';
 import { parseIdPreview } from '../../core/format';
 import { UiService } from '../../core/ui.service';
-
-interface ReportGroup {
-  key: keyof AddReport;
-  label: string;
-  tone: string;
-}
-
-const GROUPS: ReportGroup[] = [
-  { key: 'queued', label: 'Queued', tone: 'queued' },
-  { key: 'already_queued', label: 'Already queued', tone: '' },
-  { key: 'explored', label: 'Already explored, not queued', tone: 'not_found' },
-  { key: 'unknown', label: 'Unknown stop ids', tone: 'error' },
-  { key: 'not_ingested', label: 'Not ingested, no start position', tone: 'error' },
-];
+import { AddReportView } from '../../shared/add-report';
 
 @Component({
   selector: 'app-add-drawer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LucideFileUp, LucideLoaderCircle, LucidePlus, LucideX],
+  imports: [AddReportView, FormsModule, LucideFileUp, LucideLoaderCircle, LucidePlus, LucideX],
   host: { '(document:keydown.escape)': 'close()' },
   templateUrl: './add-drawer.html',
   styleUrl: './add-drawer.scss',
@@ -52,7 +39,6 @@ export class AddDrawer {
   protected readonly dragging = signal(false);
   protected readonly report = signal<AddReport | null>(null);
   protected readonly query = signal('');
-  protected readonly groups = GROUPS;
   protected readonly names = computed(() => {
     const known = new Map<string, string>();
     for (const e of this.store.explorations()) known.set(e.stop_id, e.name);
@@ -138,9 +124,5 @@ export class AddDrawer {
   protected more(): void {
     this.report.set(null);
     queueMicrotask(() => this.textarea()?.nativeElement.focus());
-  }
-
-  protected total(report: AddReport): number {
-    return GROUPS.reduce((n, g) => n + report[g.key].length, 0);
   }
 }

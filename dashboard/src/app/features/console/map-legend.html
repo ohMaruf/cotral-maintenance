@@ -1,0 +1,39 @@
+<section class="legend" [class.collapsed]="collapsed()" aria-label="Map legend">
+  <button
+    type="button"
+    class="head"
+    [attr.aria-expanded]="!collapsed()"
+    (click)="toggleCollapsed()"
+  >
+    <svg lucideLayers size="14" aria-hidden="true"></svg>
+    <span>Legend</span>
+    @if (hiddenCount() > 0) {
+      <span class="hid">{{ hiddenCount() }} hidden</span>
+    }
+    @if (collapsed()) {
+      <svg lucideChevronUp size="14" aria-hidden="true"></svg>
+    } @else {
+      <svg lucideChevronDown size="14" aria-hidden="true"></svg>
+    }
+  </button>
+  @if (!collapsed()) {
+    <ul>
+      @for (k of keys; track k) {
+        <li>
+          <label [class.off]="selection.hidden().has(k)">
+            <input
+              type="checkbox"
+              [checked]="!selection.hidden().has(k)"
+              (change)="selection.toggleHidden(k)"
+              [attr.aria-label]="'Show ' + label[k]"
+            />
+            <i class="sym" [class]="'sym ' + k"></i>
+            <span class="name">{{ label[k] }}</span>
+            <span class="num mono">{{ counts()[k] }}</span>
+          </label>
+        </li>
+      }
+    </ul>
+    <p class="ring-note"><i class="sym ring"></i>Dashed ring: 500 m around a running stop</p>
+  }
+</section>

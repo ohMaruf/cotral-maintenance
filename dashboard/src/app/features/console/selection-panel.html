@@ -1,0 +1,99 @@
+@if (visible()) {
+  <section class="panel" aria-label="Selected stops">
+    <header>
+      <h2 aria-live="polite">{{ summary() }}</h2>
+      <button
+        type="button"
+        class="btn quiet icon small"
+        aria-label="Clear selection"
+        (click)="clear()"
+      >
+        <svg lucideX size="14" aria-hidden="true"></svg>
+      </button>
+    </header>
+
+    @if (report(); as r) {
+      <div class="reportbox">
+        <app-add-report [report]="r" [names]="names()" />
+        <button type="button" class="btn small" (click)="report.set(null)">Done</button>
+      </div>
+    }
+
+    @if (selection.ids().size > 0) {
+      @if (store.controllable()) {
+        <div class="actions">
+          @if (twinCandidates().length > 0) {
+            <label class="opt">
+              <input
+                type="checkbox"
+                [checked]="selection.includeTwins()"
+                (change)="selection.includeTwins.set(!selection.includeTwins())"
+              />
+              Include the other side of each stop ({{ twinCandidates().length }})
+            </label>
+          }
+          @if (plan().reexplore.length > 0) {
+            <label class="opt">
+              <input
+                type="checkbox"
+                [checked]="reexplore()"
+                (change)="reexplore.set(!reexplore())"
+              />
+              Also re-explore {{ plan().reexplore.length }} explored
+            </label>
+          }
+          @if (confirming()) {
+            <div class="confirm" role="alert">
+              <p>
+                Add {{ sendCount() }} stops? New stops are ingested first (may call Google Places).
+              </p>
+              <div class="row">
+                <button type="button" class="btn small primary" [disabled]="busy()" (click)="run()">
+                  Yes, add {{ sendCount() }}
+                </button>
+                <button type="button" class="btn small quiet" (click)="confirming.set(false)">
+                  Back
+                </button>
+              </div>
+            </div>
+          } @else {
+            <button
+              type="button"
+              class="btn primary"
+              [disabled]="!canAdd() || busy()"
+              (click)="addClick()"
+            >
+              {{ addLabel() }}
+            </button>
+          }
+          @if (plan().remove.length > 0) {
+            <button type="button" class="btn danger" [disabled]="busy()" (click)="removeQueued()">
+              Remove {{ plan().remove.length }} from queue
+            </button>
+          }
+          @if (busy()) {
+            <p class="busy" role="status">Working, this can take a few seconds.</p>
+          }
+        </div>
+      }
+
+      <cdk-virtual-scroll-viewport itemSize="36" class="list" aria-label="Selected stops list">
+        <div *cdkVirtualFor="let s of selected(); trackBy: trackId" class="item">
+          <div class="who">
+            <a [routerLink]="['/stops', s.id]">{{ s.name }}</a>
+            <span class="mono muted">{{ s.id }}</span>
+          </div>
+          <app-status-badge [status]="s.state" />
+          <button
+            type="button"
+            class="btn quiet icon small"
+            [attr.aria-label]="'Remove ' + s.name + ' ' + s.id + ' from the selection'"
+            (click)="selection.remove(s.id)"
+          >
+            <svg lucideX size="12" aria-hidden="true"></svg>
+          </button>
+        </div>
+      </cdk-virtual-scroll-viewport>
+    }
+  </section>
+}

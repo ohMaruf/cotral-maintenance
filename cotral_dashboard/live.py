@@ -90,6 +90,12 @@ class LiveSnapshot:
     photos: list[Record]
 
     @property
+    def started_at(self) -> str | None:
+        recorded = (self.record or {}).get("started_at")
+        first = next((line.get("at") for line in self.lines if isinstance(line.get("at"), str)), None)
+        return recorded if isinstance(recorded, str) else first
+
+    @property
     def last_seen(self) -> str | None:
         return last_seen(self.record, self.photos)
 

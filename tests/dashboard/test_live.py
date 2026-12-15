@@ -158,3 +158,10 @@ def test_last_seen_is_the_last_image_shown_to_the_model():
     assert last_seen(record, photos) == "maps/m1.png"
     assert last_seen({"events": [{"photos": []}]}, photos) == "photos/02.jpg"
     assert last_seen(None, []) is None
+
+
+def test_started_at_falls_back_to_the_first_transcript_line(tmp_path):
+    folder = tmp_path / "work" / "f1"
+    folder.mkdir(parents=True)
+    (folder / "transcript.jsonl").write_text('{"at": "2026-12-15T12:00:00+00:00", "scan": 1}\n')
+    assert LiveWork(tmp_path).snapshot("f1").started_at == "2026-12-15T12:00:00+00:00"

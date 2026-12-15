@@ -206,7 +206,7 @@ class Service:
         seen = live.last_seen if live else None
         return RunningStop(
             stop_id=stop_id, name=name, lat=lat, lon=lon,
-            started_at=started_at or ((live.record or {}).get("started_at") if live else None),
+            started_at=started_at or (live.started_at if live else None),
             turns=turn_count(live.lines) if live else 0, photos=len(photos),
             last_photo_url=live_url(stop_id, seen) if seen else None,
             last_event=live.events[-1] if live and live.events else None, cancelling=cancelling)

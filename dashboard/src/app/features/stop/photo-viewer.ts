@@ -12,7 +12,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, DecimalPipe } from '@angular/common';
 import {
   LucideChevronLeft,
   LucideChevronRight,
@@ -25,7 +25,14 @@ import { Photo } from '../../core/api.types';
 @Component({
   selector: 'app-photo-viewer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LucideChevronLeft, LucideChevronRight, LucideMaximize, LucideMinimize, LucideX],
+  imports: [
+    DecimalPipe,
+    LucideChevronLeft,
+    LucideChevronRight,
+    LucideMaximize,
+    LucideMinimize,
+    LucideX,
+  ],
   templateUrl: './photo-viewer.html',
   styleUrl: './photo-viewer.scss',
 })

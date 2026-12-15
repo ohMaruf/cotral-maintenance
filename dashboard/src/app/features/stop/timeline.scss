@@ -1,9 +1,13 @@
+ol {
+  display: block;
+}
+
 li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 3px 8px 3px 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 2px 10px;
+  padding: 2px 10px 2px 4px;
   border-bottom: 1px solid var(--line);
   border-left: 3px solid transparent;
 
@@ -27,11 +31,12 @@ li {
 }
 
 .head {
-  flex: 1 1 220px;
+  display: grid;
+  grid-template-columns: 16px 34px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px;
+  width: 100%;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
   padding: 3px 4px;
   border: 0;
   border-radius: 4px;
@@ -49,8 +54,9 @@ li {
 }
 
 .caret {
-  flex: none;
+  align-self: center;
   transition: transform 120ms var(--ease);
+
   &.open {
     transform: rotate(90deg);
   }
@@ -61,8 +67,6 @@ li {
 }
 
 .turn {
-  flex: none;
-  width: 26px;
   text-align: right;
 }
 
@@ -71,9 +75,12 @@ li {
 }
 
 .chips {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+  padding-top: 3px;
+  max-width: 320px;
 }
 
 .chip {
@@ -92,8 +99,8 @@ li {
 }
 
 .detail {
-  flex-basis: 100%;
-  margin: 0 0 4px 36px;
+  grid-column: 1 / -1;
+  margin: 0 0 4px 22px;
   padding: 8px 10px;
   border-radius: var(--radius);
   background: var(--surface-2);

@@ -165,16 +165,22 @@ h2 {
 
 .cap {
   display: flex;
-  justify-content: space-between;
-  gap: 6px;
+  flex-direction: column;
   padding-top: 3px;
   font-size: 12px;
+  line-height: 1.35;
 
-  span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .toward {
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
   }
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
 dl {

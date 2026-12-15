@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { RouterLink } from '@angular/router';
 import { Clock } from '../../core/clock.service';
 import { DashboardStore } from '../../core/dashboard.store';
-import { ago, duration } from '../../core/format';
+import { ago } from '../../core/format';
 import { StatusBadge } from '../../shared/status-badge';
 
 @Component({
@@ -130,8 +130,10 @@ import { StatusBadge } from '../../shared/status-badge';
 export class FinishedList {
   private readonly store = inject(DashboardStore);
   private readonly clock = inject(Clock);
-  protected readonly items = computed(() => this.store.explorations().slice(0, 60));
-  protected dur = duration;
+  protected readonly items = computed(() => this.store.explorations());
+  protected dur(seconds: number): string {
+    return seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`;
+  }
 
   protected when(iso: string | null): string {
     return ago(iso, this.clock.now());

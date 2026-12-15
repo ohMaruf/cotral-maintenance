@@ -18,13 +18,13 @@
         }
         <span class="mono">
           @if (p.heading !== null) {
-            heading {{ p.heading }}&deg;
+            heading {{ p.heading | number: '1.0-0' }}&deg;
           }
           @if (p.fov !== null) {
-            fov {{ p.fov }}&deg;
+            fov {{ p.fov | number: '1.0-1' }}&deg;
           }
           @if (p.pitch !== null) {
-            pitch {{ p.pitch }}&deg;
+            pitch {{ p.pitch | number: '1.0-1' }}&deg;
           }
         </span>
         @if (p.width && p.height) {
@@ -34,7 +34,7 @@
           <span class="muted">{{ p.date }}</span>
         }
         @if (p.along !== null) {
-          <span class="muted">{{ p.along }} m along</span>
+          <span class="muted">{{ p.along | number: '1.0-0' }} m along</span>
         }
         @if (p.pano_id) {
           <span class="mono muted pano" [title]="p.pano_id">{{ p.pano_id }}</span>

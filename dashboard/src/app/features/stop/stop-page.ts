@@ -8,6 +8,7 @@ import {
   input,
   signal,
 } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { LucideArrowLeft, LucideRotateCw } from '@lucide/angular';
 import { ApiService, errorMessage } from '../../core/api.service';
@@ -24,7 +25,15 @@ import { Timeline } from './timeline';
 @Component({
   selector: 'app-stop-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, StatusBadge, PhotoViewer, Timeline, LucideArrowLeft, LucideRotateCw],
+  imports: [
+    DecimalPipe,
+    RouterLink,
+    StatusBadge,
+    PhotoViewer,
+    Timeline,
+    LucideArrowLeft,
+    LucideRotateCw,
+  ],
   host: { '(keydown.escape)': "cancelStep.set('idle')" },
   templateUrl: './stop-page.html',
   styleUrl: './stop-page.scss',

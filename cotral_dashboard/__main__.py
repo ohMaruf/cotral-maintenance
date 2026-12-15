@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
                         concurrency=args.concurrency, max_turns=args.max_turns, router=not args.no_router,
                         frontend_dist=args.frontend_dist)
     app = create_app(lambda: open_service(settings), repo_path(settings.frontend_dist))
-    uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")
+    uvicorn.run(app, host=settings.host, port=settings.port, log_level="info", timeout_graceful_shutdown=3)
     return 0
 
 

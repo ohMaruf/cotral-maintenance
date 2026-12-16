@@ -5,8 +5,7 @@ import json
 
 from PIL import Image
 
-from .backends import ScorerError
-from .imajev import MAX_IMAGES, UNKNOWN, Question, candidates, jev_answer, key, option_text, render_state
+from .questions import Question
 
 ATTEMPTS = 3
 SYSTEM = ("You inspect Google Street View photos of bus stops in Lazio, Italy, for maintenance. You are strict and "
@@ -14,6 +13,53 @@ SYSTEM = ("You inspect Google Street View photos of bus stops in Lazio, Italy, f
           "instructions.")
 INSTRUCTIONS = ("Answer every question below from the photos, using the stated criteria. Choose unknown when the "
                 "photos do not show enough to answer.")
+MAX_PHOTOS = 2
+UNKNOWN = "__unknown__"
+UNKNOWN_TEXT = ("unknown — cannot be determined from the available evidence, the premise is false, or no listed "
+                "option is correct")
+UNKNOWN_DESCRIPTION = ("Insufficient visual evidence, or this question cannot be answered from the image and permitted "
+                       "state.")
+
+
+class ScorerError(Exception):
+    pass
+
+
+def candidates(q: Question) -> list[tuple[object, str | None]]:
+    if q.type == "noul":
+        items: list[tuple[object, str | None]] = [(True, "The answer to the question is yes."),
+                                                  (False, "The answer to the question is no.")]
+    elif q.type == "score":
+        items = [(i, _description(t)) for i, t in enumerate(q.criteria)]
+    else:
+        raise ValueError(f"unsupported question type {q.type!r}")
+    return items + [(UNKNOWN, UNKNOWN_DESCRIPTION)]
+
+
+def key(value: object) -> str:
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def option_text(q: Question, value: object, description: str | None) -> str:
+    if value == UNKNOWN:
+        return UNKNOWN_TEXT
+    if q.type == "noul":
+        criteria = q.criteria or {}
+        detail = _description(criteria.get("true" if value else "false"))
+        return ("yes" if value else "no") + (f" — {detail}" if detail else "")
+    return f"{key(value)} — {description}" if description else key(value)
+
+
+def _description(value: object) -> str | None:
+    if value is None or isinstance(value, str):
+        return value or None
+    if isinstance(value, dict):
+        return "; ".join(f"{k}: {v}" for k, v in value.items()) or None
+    return "; ".join(str(v) for v in value) or None
+
+
+def render_state(state: object) -> str:
+    return json.dumps(state, sort_keys=True, allow_nan=False, ensure_ascii=False)
 
 
 def code(q: Question, value: object) -> str:
@@ -65,8 +111,23 @@ def answer(q: Question, chosen: str) -> dict:
         out = {"type": "score", "score": None, "probabilities": {}, "confidence": 0.0, "unknown_probability": 1.0,
                "abstained": True, "calibration_version": None}
     else:
-        out = jev_answer(q, {key(v): float(v == picked) for v, _ in candidates(q)})
+        out = _answer(q, {key(v): float(v == picked) for v, _ in candidates(q)})
     return {**out, "reply": chosen}
+
+
+def _answer(q: Question, scores: dict[str, float]) -> dict:
+    unknown = scores[UNKNOWN]
+    known = {k: v for k, v in scores.items() if k != UNKNOWN}
+    total = sum(known.values())
+    known = {k: (v / total if total > 0 else 1 / len(known)) for k, v in known.items()}
+    common = {"unknown_probability": unknown, "abstained": max(scores, key=scores.get) == UNKNOWN,
+              "calibration_version": None}
+    if q.type == "noul":
+        return {"type": "noul", "noul": scores["true"] + 0.5 * unknown, **common}
+    n = len(known)
+    confidence = (1.0 if n < 2 else max(0.0, (n * max(known.values()) - 1) / (n - 1))) * (1 - unknown)
+    return {"type": "score", "score": sum(float(k) * v for k, v in known.items()), "probabilities": known,
+            "confidence": confidence, **common}
 
 
 def prompt_sha256() -> str:
@@ -89,7 +150,7 @@ def image_part(data: bytes) -> dict:
 
 
 class CliScorer:
-    max_photos = MAX_IMAGES
+    max_photos = MAX_PHOTOS
 
     def __init__(self, client, describe: dict) -> None:
         self.client = client

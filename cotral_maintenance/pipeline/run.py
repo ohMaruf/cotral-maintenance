@@ -199,7 +199,7 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
                 counts["ingest"] = ingested
 
         ctx = opened.ctx
-        scorer = make_scorer(req.profile.scorer, paths) if "score" in req.phases else None
+        scorer = make_scorer(req.profile.scorer) if "score" in req.phases else None
         budget_left = True
         step = max(req.chunk, 1)
         for start in range(0, len(targets), step):

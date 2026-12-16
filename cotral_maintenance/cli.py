@@ -172,8 +172,7 @@ def cmd_models(args, paths: Paths) -> int:
     from .servers import fetch
 
     profile = load_profile(paths, args.profile)
-    files = [*profile.explorer.server.files.values(), *profile.scorer.server.files.values(),
-             *profile.scorer.readout.values()]
+    files = [*profile.explorer.server.files.values(), *profile.scorer.server.files.values()]
     for f in files:
         path = fetch(f, paths.models) if args.action == "fetch" else f.path(paths.models)
         print(f"{f.repo}@{f.revision[:12]}/{f.file}\t{path}\t{'ok' if path.is_file() else 'missing'}")

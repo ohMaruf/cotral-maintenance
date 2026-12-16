@@ -1,9 +1,19 @@
 import math
+from dataclasses import dataclass
 
 from ..geo import bearing_deg, distance_m
-from .imajev import Question
 
 PRESENT_MIN = 0.5
+
+
+@dataclass(frozen=True)
+class Question:
+    name: str
+    type: str
+    instructions: str
+    criteria: object = None
+
+
 ELEMENT_LEVELS = [
     "Broken, damaged so that it cannot be used",
     "Significant damage or deficiency",

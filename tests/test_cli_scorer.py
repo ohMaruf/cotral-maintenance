@@ -9,8 +9,7 @@ from cotral_maintenance.explorer import agent
 from cotral_maintenance.explorer.agent import CodexClient
 from cotral_maintenance.pipeline import score as score_module
 from cotral_maintenance.scorer import questions as Q
-from cotral_maintenance.scorer.backends import ScorerError
-from cotral_maintenance.scorer.cli import CliScorer, answer, parse, prompt
+from cotral_maintenance.scorer.cli import CliScorer, ScorerError, answer, parse, prompt
 from cotral_maintenance.settings import Paths, load_profile
 
 STOP = Q.questions(lamp=False)
@@ -119,7 +118,7 @@ def test_the_codex_scorer_runs_terra_at_low_effort_through_the_explorer_client(m
 
     monkeypatch.setattr(agent.subprocess, "run", run)
     monkeypatch.setattr(score_module, "cli_version", lambda dialect: "codex-cli 0.170.0")
-    scorer = score_module.make_scorer(load_profile(Paths.from_env(), "codex-luna").scorer, Paths.from_env())
+    scorer = score_module.make_scorer(load_profile(Paths.from_env(), "codex-luna").scorer)
     assert isinstance(scorer, CliScorer) and isinstance(scorer.client, CodexClient)
     assert scorer.describe()["model"] == "gpt-5.6-terra" and scorer.describe()["effort"] == "low"
     answers = scorer.answer(LAMP, STATE, [photo()])
@@ -134,12 +133,9 @@ def test_the_cli_prompt_is_part_of_the_score_version(monkeypatch):
     from cotral_maintenance.scorer import cli
 
     sonnet = load_profile(Paths.from_env(), "claude-haiku").scorer.describe()
-    imajev = load_profile(Paths.from_env(), "local-smoke").scorer.describe()
-    before = V.fingerprint(V.score_detail(sonnet)), V.fingerprint(V.score_detail(imajev))
+    before = V.fingerprint(V.score_detail(sonnet))
     monkeypatch.setattr(cli, "INSTRUCTIONS", cli.INSTRUCTIONS + " Be brief.")
-    assert "cli_prompt_sha256" not in V.score_detail(imajev)
-    assert V.fingerprint(V.score_detail(sonnet)) != before[0]
-    assert V.fingerprint(V.score_detail(imajev)) == before[1]
+    assert V.fingerprint(V.score_detail(sonnet)) != before
 
 
 def test_scores_of_another_version_are_scored_again(tmp_path):

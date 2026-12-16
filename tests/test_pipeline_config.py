@@ -7,7 +7,7 @@ from cotral_maintenance.errors import ConfigError, NoImageryError
 from cotral_maintenance.explorer.llm import ChatClient
 from cotral_maintenance.models import PanoMetadata
 from cotral_maintenance.servers import _expand
-from cotral_maintenance.settings import ROOT, SCORER_DIALECTS, Paths, ServerSpec, load_profile
+from cotral_maintenance.settings import CLI_DIALECTS, ROOT, Paths, ServerSpec, load_profile
 
 
 def paths_with(tmp_path, text):
@@ -18,27 +18,13 @@ def paths_with(tmp_path, text):
 
 def test_shipped_profiles_load():
     paths = Paths.from_env()
-    for name in ("remote", "remote-imajev", "remote-nvfp4", "local-smoke", "local-smoke-gguf", "local-gguf",
-                 "local-imajev"):
-        profile = load_profile(paths, name)
-        assert profile.explorer.dialect in ("llamacpp", "strict")
-        assert profile.scorer.dialect in SCORER_DIALECTS
     claude = load_profile(paths, "claude-haiku")
     assert claude.explorer.dialect == "claude-code" and claude.explorer.server.kind == "none"
-    assert claude.scorer.dialect in SCORER_DIALECTS
+    assert claude.scorer.dialect in CLI_DIALECTS
     gemini = load_profile(paths, "gemini-hydrogen")
     assert gemini.explorer.dialect == "agy" and gemini.explorer.server.kind == "none"
     luna = load_profile(paths, "codex-luna")
     assert (luna.explorer.dialect, luna.explorer.model, luna.explorer.server.kind) == ("codex", "gpt-6-luna", "none")
-    local = load_profile(paths, "local-gguf")
-    assert local.explorer.concurrency == 1 and local.explorer.dialect == "llamacpp"  # inherited, then overridden
-    assert local.scorer.dialect == "llamacpp-systemone" and local.scorer.server.binary.endswith(
-        "llama.cpp-b11773/build/bin/llama-server")
-    imajev = load_profile(paths, "local-imajev")
-    assert imajev.scorer.server.files["model"].file.endswith("Q4_K_M.gguf") and imajev.scorer.readout
-    assert imajev.explorer.concurrency == 1
-    assert local.scorer.server.files["mmproj"].file == "mmproj-lightning-f16.gguf"
-    assert imajev.scorer.server.files["mmproj"].file == "imajev-4b-mmproj-f16.gguf"  # inherited
 
 
 def test_profile_errors_are_explained(tmp_path):

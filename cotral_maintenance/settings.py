@@ -104,8 +104,6 @@ class ModelSpec:
     template: dict = field(default_factory=dict)
     request: dict = field(default_factory=dict)
     max_tokens: int = 3000
-    rotations: int = 4
-    readout: dict[str, ModelFile] = field(default_factory=dict)
     raw: dict = field(default_factory=dict)
 
     def describe(self) -> dict:
@@ -122,7 +120,6 @@ class Profile:
 
 EXPLORER_DIALECTS = ("llamacpp", "strict", "claude-code", "agy", "codex")
 CLI_DIALECTS = ("claude-code", "agy", "codex")
-SCORER_DIALECTS = ("llamacpp-readout", "systemone", "llamacpp-systemone", *CLI_DIALECTS)
 
 
 def load_profiles(path: Path) -> dict[str, dict]:
@@ -185,8 +182,7 @@ def _model(role: str, value: dict, dialects: tuple[str, ...]) -> ModelSpec:
                      concurrency=int(value.get("concurrency", 1)), sampling=dict(value.get("sampling", {})),
                      template=dict(value.get("template", {})), request=dict(value.get("request", {})),
                      max_tokens=int(value.get("max_tokens", 3000)),
-                     rotations=int(value.get("rotations", 4)),
-                     readout={k: _file(v) for k, v in value.get("readout", {}).items()}, raw=value)
+                     raw=value)
 
 
 def load_profile(paths: Paths, name: str | None = None) -> Profile:
@@ -194,4 +190,4 @@ def load_profile(paths: Paths, name: str | None = None) -> Profile:
     entry = _resolve(load_profiles(paths.profiles), name)
     return Profile(name=name, description=entry.get("description", ""),
                    explorer=_model("explorer", entry["explorer"], EXPLORER_DIALECTS),
-                   scorer=_model("scorer", entry["scorer"], SCORER_DIALECTS))
+                   scorer=_model("scorer", entry["scorer"], CLI_DIALECTS))

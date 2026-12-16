@@ -6,33 +6,17 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from ..runstore import SCORE_COLUMNS, RunStore
 from ..scorer import questions as Q
 from ..explorer.agent import EFFORT, cli_version, vision_client
-from ..scorer.backends import LlamaCppReadout, LlamaCppSystemOne, Scorer, ScorerError, SystemOne
-from ..scorer.cli import CliScorer
-from ..scorer.imajev import Calibration, Engine
-from ..servers import fetch
-from ..settings import CLI_DIALECTS, ROOT, ModelSpec, Paths
+from ..scorer.cli import CliScorer, ScorerError
+from ..settings import ROOT, ModelSpec
 
 logger = logging.getLogger(__name__)
 
 STOPS_IN_FLIGHT = 2
 
 
-def make_scorer(spec: ModelSpec, paths: Paths) -> Scorer:
-    describe = spec.describe()
-    if spec.dialect in CLI_DIALECTS:
-        return CliScorer(vision_client(spec.dialect, spec.model, ROOT),
-                         {**describe, "cli": cli_version(spec.dialect), "effort": EFFORT})
-    if spec.dialect == "llamacpp-readout":
-        if "readout" not in spec.readout:
-            raise ScorerError("the llamacpp-readout scorer needs [scorer.readout] readout = {repo, revision, file}")
-        readout = fetch(spec.readout["readout"], paths.models)
-        calibration = Calibration.load(fetch(spec.readout["calibration"], paths.models)) \
-            if "calibration" in spec.readout else None
-        return LlamaCppReadout(spec.server.url, readout, Engine(calibration, spec.rotations), describe,
-                               parallel=spec.concurrency)
-    if spec.dialect == "llamacpp-systemone":
-        return LlamaCppSystemOne(spec.server.url, describe)
-    return SystemOne(spec.server.url, describe)
+def make_scorer(spec: ModelSpec) -> CliScorer:
+    return CliScorer(vision_client(spec.dialect, spec.model, ROOT),
+                     {**spec.describe(), "cli": cli_version(spec.dialect), "effort": EFFORT})
 
 
 def scorable(run: RunStore, stop_ids: list[str], version: str | None = None) -> list[str]:
@@ -48,7 +32,7 @@ def scorable(run: RunStore, stop_ids: list[str], version: str | None = None) -> 
 PHOTO_COLUMNS = "media, toward, pano_id, heading, fov, lat, lon"
 
 
-def score_stop(run: RunStore, scorer: Scorer, stop_id: str) -> None:
+def score_stop(run: RunStore, scorer: CliScorer, stop_id: str) -> None:
     stop = run.stop(stop_id)
     exploration = run.exploration(stop_id)
     lat, lon = exploration["lat"], exploration["lon"]
@@ -75,7 +59,7 @@ def score_stop(run: RunStore, scorer: Scorer, stop_id: str) -> None:
                    "answers": answers, "seconds": round(seconds, 2)})
 
 
-def score(run: RunStore, scorer: Scorer, stop_ids: list[str],
+def score(run: RunStore, scorer: CliScorer, stop_ids: list[str],
           on_done: Callable[[str, str], None] | None = None) -> dict:
     todo = scorable(run, stop_ids)
     counts = {"scored": 0, "failed": 0}

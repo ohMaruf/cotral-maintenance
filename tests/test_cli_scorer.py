@@ -101,7 +101,7 @@ def test_the_scorer_gives_up_after_three_bad_replies_or_on_a_spent_subscription(
 def test_subscription_profiles_score_one_tier_above_their_explorer():
     paths = Paths.from_env()
     expected = {"claude-haiku": ("claude-code", "sonnet"), "claude-sonnet": ("claude-code", "sonnet"),
-                "gemini-hydrogen": ("agy", "gemini-4-neon-low"), "codex-luna": ("codex", "gpt-6.1-terra")}
+                "gemini-hydrogen": ("agy", "gemini-4-neon-low"), "codex-luna": ("codex", "gpt-5.6-terra")}
     for name, (dialect, model) in expected.items():
         scorer = load_profile(paths, name).scorer
         assert (scorer.dialect, scorer.model, scorer.server.kind) == (dialect, model, "none")
@@ -121,11 +121,11 @@ def test_the_codex_scorer_runs_terra_at_low_effort_through_the_explorer_client(m
     monkeypatch.setattr(score_module, "cli_version", lambda dialect: "codex-cli 0.170.0")
     scorer = score_module.make_scorer(load_profile(Paths.from_env(), "codex-luna").scorer, Paths.from_env())
     assert isinstance(scorer, CliScorer) and isinstance(scorer.client, CodexClient)
-    assert scorer.describe()["model"] == "gpt-6.1-terra" and scorer.describe()["effort"] == "low"
+    assert scorer.describe()["model"] == "gpt-5.6-terra" and scorer.describe()["effort"] == "low"
     answers = scorer.answer(LAMP, STATE, [photo()])
     assert answers["has_lamp"]["noul"] == 0.0
     command = seen["command"]
-    assert command[command.index("-m") + 1] == "gpt-6.1-terra" and 'model_reasoning_effort="low"' in command
+    assert command[command.index("-m") + 1] == "gpt-5.6-terra" and 'model_reasoning_effort="low"' in command
     assert sum(a.startswith("--image=") for a in command) == 1 and "has_lamp:" in seen["input"]
 
 

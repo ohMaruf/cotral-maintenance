@@ -171,7 +171,7 @@ class CliScorer:
         for attempt in range(1, ATTEMPTS + 1):
             if self.client.fatal:
                 raise ScorerError(self.client.fatal)
-            status, data, _ = self.client.complete(messages, [], None, seed=attempt)
+            status, data, _ = self.client.complete(messages)
             if status != 200:
                 problems.append(str(data)[:300])
                 continue

@@ -104,10 +104,9 @@ class FakeOpened:
     def __init__(self, run: RunStore):
         self.run = run
         self.all_stops = all_stops()
-        spec = SimpleNamespace(dialect="claude", concurrency=2)
+        spec = SimpleNamespace(dialect="claude-code", concurrency=2)
         self.ctx = SimpleNamespace(spec=spec, capturer=SimpleNamespace(connected=True, slot_count=4),
                                    stop_event=threading.Event(), stop_reason="", images="browser")
-        self.servers = SimpleNamespace(ensure=lambda role: None)
         self.paths = SimpleNamespace(gtfs=run.root)
         self.req = SimpleNamespace(profile=SimpleNamespace(name="test"))
 
@@ -127,7 +126,7 @@ class FakeOpened:
 def gate(monkeypatch):
     event = threading.Event()
 
-    def explore_one(ctx, row, shapes, slots, cancel):
+    def explore_one(ctx, row, shapes, cancel):
         while not event.is_set():
             if cancel.is_set():
                 return "interrupted"

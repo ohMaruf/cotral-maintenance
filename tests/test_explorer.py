@@ -4,7 +4,6 @@ import re
 import pytest
 
 from cotral_maintenance.explorer.confirmer import FEATURES, Checklist, ConfirmerError, parse, verdict
-from cotral_maintenance.explorer.llm import fade_photos
 from cotral_maintenance.explorer.geometry import Camera, PathFrame, angle_diff, compass, triangulate
 from cotral_maintenance.explorer.session import (GRID, Candidate, plate_matches, names_a_stop_like_thing, EXPLORE_IMAGES, IMAGE_SIZE, MAX_CALLS, MAX_CONFIRMS, MAX_IMAGES,
                                                  MAX_TILES, STOP_PHOTOS, SWEEP_FOV, ZOOM_SIZE, ScanReply, Session,
@@ -1573,18 +1572,6 @@ def no_ring(s):
     s.ring_balance_m = math.inf
 
 
-def photo_message(*indices):
-    parts = [{"type": "text", "text": "result"}]
-    for i in indices:
-        parts += [{"type": "text", "text": f"PHOTO {i}:"}, {"type": "image_url", "image_url": {"url": f"p{i}"}}]
-    return {"role": "tool", "content": parts}
-
-
-def images_of(messages):
-    return [p["image_url"]["url"] for m in messages if isinstance(m["content"], list)
-            for p in m["content"] if p.get("type") == "image_url"]
-
-
 def test_every_sweep_comes_back_with_the_coverage_map(session):
     from cotral_maintenance.explorer.session import ToolResult
 
@@ -1597,27 +1584,6 @@ def test_every_sweep_comes_back_with_the_coverage_map(session):
     assert result.text.startswith("swept\n\nCOVERAGE MAP") and result.images[0].parent.name == "maps"
     assert session.events[-1]["tool"] == "coverage_map"
     assert session.coverage(ToolResult("over", done=True), draw).images == []
-
-
-def test_old_photos_fade_but_candidate_photos_the_street_map_and_the_latest_coverage_map_stay():
-    reference = {"type": "text", "text": "fermata:"}
-    first = {"role": "tool", "content": [reference, {"type": "image_url", "image_url": {"url": "ref"}},
-                                         {"type": "text", "text": "MAP:"}, {"type": "image_url",
-                                                                             "image_url": {"url": "map1"}},
-                                         *photo_message(1, 2)["content"]]}
-    messages = [{"role": "system", "content": "prompt"}, first, photo_message(3), photo_message(4)]
-    shown = {1: 1, 2: 1, 3: 2, 4: 3}
-    faded = {}
-    fade_photos(messages, shown, keep={2}, turn=3, faded=faded)
-    assert images_of(messages) == ["ref", "map1", "p2", "p3", "p4"]
-    for url in ("cov1", "cov2"):
-        messages.append({"role": "tool", "content": [{"type": "text", "text": "COVERAGE MAP:"},
-                                                     {"type": "image_url", "image_url": {"url": url}}]})
-    fade_photos(messages, shown, keep={2}, turn=4, faded=faded)
-    assert images_of(messages) == ["ref", "map1", "p2", "p4", "cov2"]
-    assert any("PHOTO 1: no longer shown" in (p.get("text") or "") for p in messages[1]["content"])
-    fade_photos(messages, shown, keep={2, 1}, turn=5, faded=faded)
-    assert images_of(messages) == ["ref", "map1", "p1", "p2", "cov2"]
 
 
 def test_no_stop_stretches_come_from_osm_tags_and_points_but_not_junctions():

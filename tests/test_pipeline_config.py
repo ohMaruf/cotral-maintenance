@@ -4,10 +4,8 @@ import pytest
 
 from cotral_maintenance.caches import BudgetExhausted, MetadataCache, UsageLedger, key_id
 from cotral_maintenance.errors import ConfigError, NoImageryError
-from cotral_maintenance.explorer.llm import ChatClient
 from cotral_maintenance.models import PanoMetadata
-from cotral_maintenance.servers import _expand
-from cotral_maintenance.settings import CLI_DIALECTS, ROOT, Paths, ServerSpec, load_profile
+from cotral_maintenance.settings import CLI_DIALECTS, ROOT, Paths, load_profile
 
 
 def paths_with(tmp_path, text):
@@ -19,12 +17,12 @@ def paths_with(tmp_path, text):
 def test_shipped_profiles_load():
     paths = Paths.from_env()
     claude = load_profile(paths, "claude-haiku")
-    assert claude.explorer.dialect == "claude-code" and claude.explorer.server.kind == "none"
+    assert claude.explorer.dialect == "claude-code"
     assert claude.scorer.dialect in CLI_DIALECTS
     gemini = load_profile(paths, "gemini-hydrogen")
-    assert gemini.explorer.dialect == "agy" and gemini.explorer.server.kind == "none"
+    assert gemini.explorer.dialect == "agy"
     luna = load_profile(paths, "codex-luna")
-    assert (luna.explorer.dialect, luna.explorer.model, luna.explorer.server.kind) == ("codex", "gpt-6-luna", "none")
+    assert (luna.explorer.dialect, luna.explorer.model) == ("codex", "gpt-6-luna")
 
 
 def test_profile_errors_are_explained(tmp_path):
@@ -33,16 +31,10 @@ def test_profile_errors_are_explained(tmp_path):
         load_profile(paths, "a")
     with pytest.raises(ConfigError, match="no profile"):
         load_profile(paths, "zzz")
-
-
-def test_server_arguments_are_expanded(tmp_path, monkeypatch):
-    spec = ServerSpec(kind="llama-server", port=9001)
-    monkeypatch.setenv("IMAJEV_HOME", "/opt/imajev")
-    assert _expand("-m {file:model} --port {port} {env:IMAJEV_HOME}/x", spec, {"model": tmp_path / "m.gguf"}) == \
-        f"-m {tmp_path / 'm.gguf'} --port 9001 /opt/imajev/x"
-    monkeypatch.delenv("IMAJEV_HOME")
-    with pytest.raises(ConfigError):
-        _expand("{env:IMAJEV_HOME}", spec, {})
+    paths = paths_with(tmp_path, '[profiles.a.explorer]\ndialect = "llamacpp"\nmodel = "q"\n'
+                                 '[profiles.a.scorer]\ndialect = "claude-code"\nmodel = "sonnet"\n')
+    with pytest.raises(ConfigError, match="dialect must be one of claude-code, agy, codex"):
+        load_profile(paths, "a")
 
 
 def test_ledger_reserves_the_worst_case_and_settles_the_real_cost(tmp_path):
@@ -76,51 +68,6 @@ def test_metadata_cache_remembers_misses_and_is_thread_safe(tmp_path):
     assert cache.get(41.9, 12.5, 15).pano_id == "p1"
     assert cache.get(60.0, 12.5, 15) is None and cache.get(60.0, 12.5, 15) is None
     assert calls.count((60.0, 12.5)) == 1
-
-
-class FakeHttp:
-    def __init__(self):
-        self.bodies = []
-
-    def post(self, url, json, timeout):
-        self.bodies.append(json)
-
-        class R:
-            status_code = 200
-
-            @staticmethod
-            def json():
-                return {"choices": [{"message": {"content": "done"}}]}
-
-        return R()
-
-
-def test_strict_dialect_sends_only_standard_fields():
-    http = FakeHttp()
-    client = ChatClient("http://x", "gemma", "strict", {"temperature": 1.0, "min_p": 0.0, "top_k": 64},
-                        {"reasoning_effort": "low"}, 100, http)
-    client.complete([{"role": "user", "content": "hi"}], [{"type": "function"}], slot=3, seed=1)
-    body = http.bodies[0]
-    assert body["tool_choice"] == "auto"
-    assert not {"id_slot", "cache_prompt", "chat_template_kwargs", "min_p"} & set(body)
-    assert body["top_k"] == 64
-
-
-def test_strict_dialect_can_send_an_explicit_backend_extension():
-    http = FakeHttp()
-    client = ChatClient("http://x", "qwen", "strict", {}, {}, 100, http,
-                        request={"chat_template_kwargs": {"enable_thinking": False}})
-    client.complete([{"role": "user", "content": "hi"}], [], slot=None, seed=1)
-    assert http.bodies[0]["chat_template_kwargs"] == {"enable_thinking": False}
-
-
-def test_llamacpp_dialect_pins_slots_and_forces_a_call():
-    http = FakeHttp()
-    client = ChatClient("http://x", "qwen", "llamacpp", {"temperature": 1.0}, {"reasoning_effort": "low"}, 100, http)
-    client.complete([], [{"type": "function"}], slot=3, seed=1)
-    body = http.bodies[0]
-    assert body["tool_choice"] == "required" and body["id_slot"] == 3 and body["cache_prompt"] is True
-    assert body["chat_template_kwargs"] == {"reasoning_effort": "low"}
 
 
 def test_explorer_prompt_ships_with_the_package():

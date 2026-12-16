@@ -5,12 +5,10 @@ description = "Claude Code subscription: Haiku explores, confirms and scans; Son
 dialect = "claude-code"
 model = "haiku"
 concurrency = 4
-server = { kind = "none" }
 
 [profiles.claude-haiku.scorer]
 dialect = "claude-code"
 model = "sonnet"
-server = { kind = "none" }
 
 
 [profiles.claude-sonnet]
@@ -35,7 +33,7 @@ model = "gemini-4-neon-low"
 
 
 [profiles.codex-luna]
-description = "Codex CLI subscription: GPT-6 Luna (low) explores, confirms and scans; GPT-6.1 Terra (low) scores"
+description = "Codex CLI subscription: GPT-6 Luna (low) explores, confirms and scans; GPT-5.6 Terra (low) scores"
 inherit = "claude-haiku"
 
 [profiles.codex-luna.explorer]

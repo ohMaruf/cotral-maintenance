@@ -6,7 +6,7 @@ LOG_FORMAT = "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
 MAX_LOG_BYTES = 5_000_000
 LOG_BACKUP_COUNT = 3
 
-NOISY_LOGGERS = ("urllib3", "requests", "PIL", "filelock", "huggingface_hub")
+NOISY_LOGGERS = ("urllib3", "requests", "PIL")
 
 
 def setup_logging(log_file: Path, console_level: int = logging.INFO) -> None:

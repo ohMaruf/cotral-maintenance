@@ -1,9 +1,7 @@
 import logging
 import os
 import platform
-import shutil
 import socket
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,7 +17,6 @@ from ..provenance import sha256_file
 from ..runstore import RunStore
 from .. import google_usage
 from .. import versions as V
-from ..servers import ManagedServer
 from ..settings import GoogleKey, Paths, Profile
 from ..streetview import StreetViewClient
 from .explore import ExploreContext, explore, explorer_description, harness
@@ -52,41 +49,9 @@ class MixedVersions(ValueError):
     pass
 
 
-class Servers:
-    def __init__(self, profile: Profile, paths: Paths, logs: Path) -> None:
-        self.specs = {"explorer": profile.explorer.server, "scorer": profile.scorer.server}
-        self.paths = paths
-        self.logs = logs
-        self.current: tuple[str, ManagedServer] | None = None
-
-    def ensure(self, role: str) -> None:
-        if self.current and self.current[0] == role:
-            return
-        if self.specs[role].kind == "none":
-            self.stop()
-            return
-        self.stop()
-        server = ManagedServer(role, self.specs[role], self.paths.models, self.logs / f"{role}-server.log")
-        server.__enter__()
-        self.current = (role, server)
-
-    def stop(self) -> None:
-        if self.current:
-            self.current[1].stop()
-            self.current = None
-
-
 def host_info() -> dict:
-    info = {"hostname": socket.gethostname(), "platform": platform.platform(), "python": platform.python_version(),
+    return {"hostname": socket.gethostname(), "platform": platform.platform(), "python": platform.python_version(),
             "cpus": os.cpu_count()}
-    if shutil.which("nvidia-smi"):
-        try:
-            info["gpu"] = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
-                                          "--format=csv,noheader"], capture_output=True, text=True,
-                                         timeout=10).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return info
 
 
 @dataclass
@@ -96,7 +61,6 @@ class Opened:
     run: RunStore
     seq: int
     all_stops: dict[str, Stop]
-    servers: Servers
     google: GoogleKey | None = None
     kid: str | None = None
     ledger: UsageLedger | None = None
@@ -118,7 +82,6 @@ class Opened:
         return counts
 
     def close(self, status: str, counts: dict) -> None:
-        self.servers.stop()
         if self.ctx and self.ctx.capturer:
             self.ctx.capturer.close()
         self.run.end_invocation(self.seq, status, counts)
@@ -135,7 +98,7 @@ def open_run(req: RunRequest, paths: Paths) -> Opened:
                                              "allow_mixed": req.allow_mixed, "max_turns": req.max_turns, "images": req.images,
                                              "stops": None if req.stops is None else len(req.stops)}, code["git"],
                                {"package": code["package"]})
-    opened = Opened(req, paths, run, seq, all_stops, Servers(req.profile, paths, run.logs_dir))
+    opened = Opened(req, paths, run, seq, all_stops)
     try:
         _check_inputs(run, stops_file, req.allow_new_gtfs)
         run.set_meta(f"profile:{seq}", {"name": req.profile.name, "description": req.profile.description,
@@ -207,7 +170,6 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
             ingested = {r["stop_id"] for r in run.query("SELECT stop_id FROM starts")}
             to_explore = [i for i in run.pending("explore", chunk) if i in ingested]
             if ctx and budget_left and to_explore:
-                opened.servers.ensure("explorer")
                 c = explore(ctx, to_explore)
                 _add(counts, "explore", c)
                 budget_left = not c.get("skipped")
@@ -215,7 +177,6 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
                     raise RuntimeError(f"exploration stopped (see the log): {ctx.stop_reason or 'stopped'}")
             to_score = scorable(run, chunk)
             if scorer and to_score:
-                opened.servers.ensure("scorer")
                 _add(counts, "score", score(run, scorer, chunk))
             if to_explore or to_score:
                 path, n = write_results(run)

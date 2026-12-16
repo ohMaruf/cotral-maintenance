@@ -19,7 +19,6 @@ class Paths:
     dataset_manifest: Path
     cache: Path
     runs: Path
-    models: Path
     profiles: Path
 
     @classmethod
@@ -33,7 +32,6 @@ class Paths:
         return cls(gtfs=p("COTRAL_GTFS", "GTFS_COTRAL"), osm_store=p("COTRAL_OSM_STORE", "data/osm/osm.sqlite3"),
                    dataset_manifest=p("COTRAL_DATASET", "inputs/dataset.toml"),
                    cache=p("COTRAL_CACHE", "data/cache"), runs=p("COTRAL_RUNS", "runs"),
-                   models=p("COTRAL_MODELS", Path.home() / "models"),
                    profiles=p("COTRAL_PROFILES", "config/profiles.toml"))
 
     @property
@@ -66,44 +64,11 @@ class GoogleKey:
 
 
 @dataclass(frozen=True)
-class ModelFile:
-    repo: str
-    revision: str
-    file: str
-
-    def path(self, models: Path) -> Path:
-        return models / self.repo.replace("/", "--") / self.revision[:12] / self.file
-
-
-@dataclass(frozen=True)
-class ServerSpec:
-    kind: str
-    port: int
-    files: dict[str, ModelFile] = field(default_factory=dict)
-    args: tuple[str, ...] = ()
-    command: tuple[str, ...] = ()
-    cwd: str | None = None
-    env: dict[str, str] = field(default_factory=dict)
-    health: str = "/health"
-    base_url: str | None = None
-    binary: str = "llama-server"
-
-    @property
-    def url(self) -> str:
-        return (self.base_url or f"http://127.0.0.1:{self.port}").rstrip("/")
-
-
-@dataclass(frozen=True)
 class ModelSpec:
     role: str
     dialect: str
     model: str
-    server: ServerSpec
     concurrency: int = 1
-    sampling: dict = field(default_factory=dict)
-    template: dict = field(default_factory=dict)
-    request: dict = field(default_factory=dict)
-    max_tokens: int = 3000
     raw: dict = field(default_factory=dict)
 
     def describe(self) -> dict:
@@ -118,7 +83,6 @@ class Profile:
     scorer: ModelSpec
 
 
-EXPLORER_DIALECTS = ("llamacpp", "strict", "claude-code", "agy", "codex")
 CLI_DIALECTS = ("claude-code", "agy", "codex")
 
 
@@ -150,38 +114,11 @@ def _resolve(profiles: dict[str, dict], name: str, seen: tuple[str, ...] = ()) -
     return _merge(_resolve(profiles, parent, (*seen, name)), entry) if parent else entry
 
 
-def _file(value: dict) -> ModelFile:
-    try:
-        return ModelFile(value["repo"], value["revision"], value["file"])
-    except KeyError as error:
-        raise ConfigError(f"a model file needs repo, revision and file: {value}") from error
-
-
-def _server(value: dict) -> ServerSpec:
-    kind = value.get("kind", "external")
-    if kind not in ("llama-server", "command", "external", "none"):
-        raise ConfigError(f"unknown server kind {kind!r}")
-    return ServerSpec(kind=kind, port=int(value.get("port", 8080)),
-                      files={k: _file(v) for k, v in value.get("files", {}).items()},
-                      args=tuple(value.get("args", ())), command=tuple(value.get("command", ())),
-                      cwd=value.get("cwd"), env=dict(value.get("env", {})), health=value.get("health", "/health"),
-                      base_url=value.get("base_url"), binary=_binary(value.get("binary")))
-
-
-def _binary(configured: str | None) -> str:
-    if configured:
-        return os.path.expanduser(configured)
-    return os.environ.get("LLAMA_SERVER", "llama-server")
-
-
-def _model(role: str, value: dict, dialects: tuple[str, ...]) -> ModelSpec:
+def _model(role: str, value: dict) -> ModelSpec:
     dialect = value.get("dialect")
-    if dialect not in dialects:
-        raise ConfigError(f"{role}: dialect must be one of {', '.join(dialects)}, got {dialect!r}")
-    return ModelSpec(role=role, dialect=dialect, model=value["model"], server=_server(value.get("server", {})),
-                     concurrency=int(value.get("concurrency", 1)), sampling=dict(value.get("sampling", {})),
-                     template=dict(value.get("template", {})), request=dict(value.get("request", {})),
-                     max_tokens=int(value.get("max_tokens", 3000)),
+    if dialect not in CLI_DIALECTS:
+        raise ConfigError(f"{role}: dialect must be one of {', '.join(CLI_DIALECTS)}, got {dialect!r}")
+    return ModelSpec(role=role, dialect=dialect, model=value["model"], concurrency=int(value.get("concurrency", 1)),
                      raw=value)
 
 
@@ -189,5 +126,5 @@ def load_profile(paths: Paths, name: str | None = None) -> Profile:
     name = name or os.environ.get("COTRAL_PROFILE") or DEFAULT_PROFILE
     entry = _resolve(load_profiles(paths.profiles), name)
     return Profile(name=name, description=entry.get("description", ""),
-                   explorer=_model("explorer", entry["explorer"], EXPLORER_DIALECTS),
-                   scorer=_model("scorer", entry["scorer"], CLI_DIALECTS))
+                   explorer=_model("explorer", entry["explorer"]),
+                   scorer=_model("scorer", entry["scorer"]))

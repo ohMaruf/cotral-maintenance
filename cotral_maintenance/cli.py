@@ -7,7 +7,7 @@ from pathlib import Path
 from .caches import UsageLedger, key_id, this_month
 from .errors import ApiError, CotralMaintenanceError
 from .logging_setup import setup_logging
-from .settings import DEFAULT_PROFILE, GoogleKey, Paths, load_profile, load_profiles
+from .settings import DEFAULT_PROFILE, GoogleKey, Paths, load_profile
 from .stops import is_cotral_stop, load_stops, sample_order, select_stops
 
 logger = logging.getLogger(__name__)
@@ -37,10 +37,6 @@ def build_parser() -> argparse.ArgumentParser:
                      help="build: the store from the extracts; download: replace the extracts with their newest "
                           "copies (for a new dataset: then update the manifest's sha256)")
 
-    models = sub.add_parser("models", help="model files of a profile")
-    models.add_argument("action", choices=["fetch", "show"])
-    models.add_argument("--profile", default=None, help=f"default: $COTRAL_PROFILE or {DEFAULT_PROFILE}")
-
     run = sub.add_parser("run", help="run the pipeline on a run directory (created if new)")
     run.add_argument("run_id", help="the run's name: its directory under the runs directory")
     selection = run.add_mutually_exclusive_group(required=True)
@@ -55,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--profile", default=None, help=f"model profile (default: $COTRAL_PROFILE or {DEFAULT_PROFILE})")
     run.add_argument("--phases", default="ingest,explore,score",
                      help="comma-separated subset of ingest,explore,score (default: all)")
-    run.add_argument("--chunk", type=_positive, default=50, help="stops explored before swapping to the scorer (default 50)")
+    run.add_argument("--chunk", type=_positive, default=50, help="stops explored before scoring them (default 50)")
     run.add_argument("--force", action="append", default=[], choices=["ingest", "explore", "score"],
                      help="redo this phase (and the later ones) for the selected stops; explore is billed")
     run.add_argument("--cap", action="append", default=[], metavar="API=N",
@@ -168,19 +164,6 @@ def cmd_inputs(args, paths: Paths) -> int:
     return EXIT_OK if not bad else EXIT_ERROR
 
 
-def cmd_models(args, paths: Paths) -> int:
-    from .servers import fetch
-
-    profile = load_profile(paths, args.profile)
-    files = [*profile.explorer.server.files.values(), *profile.scorer.server.files.values()]
-    for f in files:
-        path = fetch(f, paths.models) if args.action == "fetch" else f.path(paths.models)
-        print(f"{f.repo}@{f.revision[:12]}/{f.file}\t{path}\t{'ok' if path.is_file() else 'missing'}")
-    if args.action == "show":
-        print(f"profiles in {paths.profiles}: {', '.join(load_profiles(paths.profiles))}")
-    return EXIT_OK
-
-
 def cmd_run(args, paths: Paths) -> int:
     from .freshness import check_up_to_date
     from .pipeline.run import RunRequest, run_pipeline
@@ -266,7 +249,7 @@ def cmd_usage(args, paths: Paths) -> int:
     return EXIT_OK
 
 
-COMMANDS = {"inputs": cmd_inputs, "osm": cmd_osm, "models": cmd_models, "run": cmd_run, "status": cmd_status, "export": cmd_export,
+COMMANDS = {"inputs": cmd_inputs, "osm": cmd_osm, "run": cmd_run, "status": cmd_status, "export": cmd_export,
             "merge": cmd_merge, "bundle": cmd_bundle, "unbundle": cmd_unbundle, "usage": cmd_usage}
 
 if __name__ == "__main__":

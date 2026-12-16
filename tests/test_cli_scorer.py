@@ -29,7 +29,7 @@ class Client:
         self.fatal = None
         self.seen = []
 
-    def complete(self, messages, tools, slot, seed, template=None):
+    def complete(self, messages):
         self.seen.append(messages)
         reply = self.replies.pop(0)
         if isinstance(reply, tuple):
@@ -103,7 +103,7 @@ def test_subscription_profiles_score_one_tier_above_their_explorer():
                 "gemini-hydrogen": ("agy", "gemini-4-neon-low"), "codex-luna": ("codex", "gpt-5.6-terra")}
     for name, (dialect, model) in expected.items():
         scorer = load_profile(paths, name).scorer
-        assert (scorer.dialect, scorer.model, scorer.server.kind) == (dialect, model, "none")
+        assert (scorer.dialect, scorer.model) == (dialect, model)
 
 
 def test_the_codex_scorer_runs_terra_at_low_effort_through_the_explorer_client(monkeypatch):

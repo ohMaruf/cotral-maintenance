@@ -1,7 +1,6 @@
 import hashlib
 import json
 import logging
-import queue
 import shutil
 import threading
 import time
@@ -15,10 +14,10 @@ from ..browser.views import BrowserViews
 from ..errors import ApiError, CotralMaintenanceError
 from ..caches import BudgetExhausted, MetadataCache, UsageLedger
 from ..explorer import HARNESS_VERSION
-from ..explorer.agent import BACKENDS, CliExplorer, cli_version, vision_client
+from ..explorer.agent import CliExplorer, cli_version, vision_client
 from ..explorer.aerial import EsriTiles, draw_aerial, place_found, place_sightings
 from ..explorer.drawing import draw_map
-from ..explorer.llm import MAX_TURNS, ChatClient, Explorer, LlmConfirmer, LlmScanner
+from ..explorer.llm import MAX_TURNS, LlmConfirmer, LlmScanner
 from ..explorer.session import MAX_IMAGES, MAX_SCAN_TILES, MAX_TILES, Session
 from ..explorer.tileviews import TileViews
 from ..explorer.world import build_world
@@ -36,7 +35,6 @@ logger = logging.getLogger(__name__)
 PROMPT = Path(__file__).resolve().parents[1] / "explorer" / "prompt.md"
 SIGHTINGS_DEG = 0.012
 ROOT = Path(__file__).resolve().parents[2]
-CLI_DIALECTS = tuple(BACKENDS)
 
 
 @dataclass
@@ -80,28 +78,16 @@ def harness(paths: Paths) -> dict:
 
 
 def explorer_description(spec: ModelSpec) -> dict:
-    described = {**spec.describe(), "confirmer": "same model, fresh call"}
-    if spec.dialect in CLI_DIALECTS:
-        described["cli"] = cli_version(spec.dialect)
-    return described
+    return {**spec.describe(), "confirmer": "same model, fresh call", "cli": cli_version(spec.dialect)}
 
 
-def slot_pairs(spec: ModelSpec) -> queue.Queue:
-    slots: queue.Queue = queue.Queue()
-    for worker in range(spec.concurrency):
-        slots.put((2 * worker, 2 * worker + 1) if spec.dialect == "llamacpp" else (None, None))
-    return slots
-
-
-def explore_one(ctx: ExploreContext, row: dict, shapes: dict, slots: queue.Queue,
-                cancel: threading.Event | None = None) -> str:
+def explore_one(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading.Event | None = None) -> str:
     stop_id = row["stop_id"]
     reservation = None if ctx.capturer else \
         ctx.ledger.reserve(ctx.key_id, {"static": MAX_IMAGES, "tiles": MAX_TILES + MAX_SCAN_TILES})
-    slot_pair = slots.get()
     billed = {"static": 0, "tiles": 0}
     try:
-        return explore_stop(ctx, row, shapes, slot_pair, billed, cancel)
+        return explore_stop(ctx, row, shapes, billed, cancel)
     except ApiError as error:
         if error.fatal:
             ctx.stop(f"Google refused a request: {error}")
@@ -117,7 +103,6 @@ def explore_one(ctx: ExploreContext, row: dict, shapes: dict, slots: queue.Queue
         logger.warning("%s: %s; not stored, explored again next run", stop_id, error)
         return "failed"
     finally:
-        slots.put(slot_pair)
         if reservation is not None:
             ctx.ledger.settle(reservation, billed)
             for api, n in billed.items():
@@ -128,7 +113,6 @@ def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, st
     rows = {i: ctx.run.stop(i) for i in stop_ids}
     shape_ids = {s["shape_id"] for r in rows.values() for s in r["services"]}
     shapes = load_shapes(ctx.paths.gtfs, shape_ids) if shape_ids else {}
-    slots = slot_pairs(ctx.spec)
     counts: dict[str, int] = {}
     budget_out = threading.Event()
 
@@ -136,7 +120,7 @@ def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, st
         if ctx.stop_event.is_set() or budget_out.is_set():
             return "skipped"
         try:
-            return explore_one(ctx, rows[stop_id], shapes, slots)
+            return explore_one(ctx, rows[stop_id], shapes)
         except BudgetExhausted as error:
             if not budget_out.is_set():
                 logger.warning("Google budget: %s. No more stops are started; re-run next month (or raise the cap).",
@@ -185,8 +169,7 @@ def progress_line(stop_id: str, entry: dict) -> None:
         logger.info("%s scan: %s on %s", stop_id, entry.get("status"), entry.get("piece"))
 
 
-def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int | None, int | None],
-                 billed: dict[str, int], cancel: threading.Event | None = None) -> str:
+def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, billed: dict[str, int], cancel: threading.Event | None = None) -> str:
     stop_id = row["stop_id"]
 
     def should_stop() -> bool:
@@ -215,14 +198,10 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
         sv = StreetViewClient(ctx.google.api_key, 20.0, ctx.google.referrer)
         tiles_client = MapTilesClient(ctx.google.api_key, ctx.paths.cache / "tiles", 20.0, ctx.google.referrer)
         tiles = TileViews(tiles_client)
-    explorer_slot, confirmer_slot = slots
     spec = ctx.spec
-    cli = spec.dialect in CLI_DIALECTS
-    client = vision_client(spec.dialect, spec.model, ROOT) if cli else \
-        ChatClient(spec.server.url, spec.model, spec.dialect, spec.sampling, spec.template, spec.max_tokens,
-                   request=spec.request)
-    confirmer = LlmConfirmer(client, ctx.paths.reference_sign, ctx.paths.lookalikes, log, confirmer_slot)
-    scanner = LlmScanner(client, ctx.paths.reference_sign, log, confirmer_slot)
+    client = vision_client(spec.dialect, spec.model, ROOT)
+    confirmer = LlmConfirmer(client, ctx.paths.reference_sign, ctx.paths.lookalikes, log)
+    scanner = LlmScanner(client, ctx.paths.reference_sign, log)
     base = {"stop_id": stop_id, "explorer": {**explorer_description(spec), "images": ctx.images},
             "harness": ctx.harness, "started_at": started_at}
     session: Session | None = None
@@ -233,16 +212,9 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
             return _store_without_search(ctx, base, *made, t0, transcript)
         session = made
         references = [ctx.paths.reference_sign, *ctx.paths.lookalikes]
-        if cli:
-            agent = CliExplorer(spec.dialect, spec.model, PROMPT.read_text(), references, draw_map, ROOT,
-                                ctx.max_turns or MAX_TURNS, should_stop=should_stop)
-            ended, turns = agent.run(session, work, log, client)
-        else:
-            agent = Explorer(client, PROMPT.read_text(), references, draw_map, explorer_slot,
-                             should_stop=should_stop)
-            if ctx.max_turns:
-                agent.max_turns = ctx.max_turns
-            ended, turns = agent.run(session, log)
+        agent = CliExplorer(spec.dialect, spec.model, PROMPT.read_text(), references, draw_map, ROOT,
+                            ctx.max_turns or MAX_TURNS, should_stop=should_stop)
+        ended, turns = agent.run(session, work, log, client)
         if ended == "interrupted":
             return "interrupted"
         if ended.startswith("server unreachable"):
@@ -259,8 +231,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, slots: tuple[int 
         if sv is not None:
             sv.close()
             tiles_client.close()
-        if cli:
-            client.close()
+        client.close()
         if stored or session is None:
             shutil.rmtree(work, ignore_errors=True)
         else:

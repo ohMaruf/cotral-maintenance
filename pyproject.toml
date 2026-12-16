@@ -4,7 +4,6 @@ version = "0.2.0"
 requires-python = ">=3.14"
 dependencies = [
     "google-auth>=2",
-    "huggingface-hub>=2.4.0",
     "mcp>=1.20",
     "numpy>=2.5.4",
     "openpyxl>=3.1.5",
@@ -18,19 +17,12 @@ dependencies = [
 cotral = "cotral_maintenance.cli:main"
 
 [project.optional-dependencies]
-# Building the OSM store from Geofabrik extracts (cotral osm build).
 osm = [
     "osmium>=4.3.2",
 ]
 dashboard = [
     "fastapi>=0.162.0",
     "uvicorn>=0.54.0",
-]
-# Experiments only (MLX models on Apple silicon: the old Clef / Gemma scorers).
-mac = [
-    "mlx>=0.32.3,<0.33; sys_platform == 'darwin'",
-    "mlx-lm>=0.32,<0.33; sys_platform == 'darwin'",
-    "mlx-vlm>=0.7.4,<0.8; sys_platform == 'darwin'",
 ]
 
 [dependency-groups]

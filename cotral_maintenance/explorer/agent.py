@@ -111,14 +111,13 @@ class _Http:
 
 
 class ClaudeCodeClient:
-    dialect = "strict"
 
     def __init__(self, model: str, cwd: Path) -> None:
         self.model = model
         self.cwd = cwd
         self.fatal: str | None = None
 
-    def complete(self, messages: list[dict], tools: list[dict], slot, seed: int, template=None):
+    def complete(self, messages: list[dict]):
         if self.fatal:
             return 0, self.fatal, 0.0
         system, parts = _flatten(messages)
@@ -189,14 +188,13 @@ def _codex_answer(stdout: str) -> str | None:
 
 
 class CodexClient:
-    dialect = "strict"
 
     def __init__(self, model: str) -> None:
         self.model = model
         self.fatal: str | None = None
         self.root = Path(tempfile.mkdtemp(prefix="cotral-codex-"))
 
-    def complete(self, messages: list[dict], tools: list[dict], slot, seed: int, template=None):
+    def complete(self, messages: list[dict]):
         if self.fatal:
             return 0, self.fatal, 0.0
         system, parts = _flatten(messages)
@@ -260,7 +258,6 @@ def _agy_result(stdout: str) -> dict:
 
 
 class AgyClient:
-    dialect = "strict"
     AGENT = "looker"
 
     def __init__(self, model: str) -> None:
@@ -272,7 +269,7 @@ class AgyClient:
                        "with read_file, in order, before answering. Then reply with the answer only, in the format "
                        "the request asks for.")
 
-    def complete(self, messages: list[dict], tools: list[dict], slot, seed: int, template=None):
+    def complete(self, messages: list[dict]):
         if self.fatal:
             return 0, self.fatal, 0.0
         system, parts = _flatten(messages)

@@ -46,13 +46,12 @@ ROWS = [{"stop_id": f"s{i}", "name": f"Stop {i}", "gtfs_lat": 41.9 + i * 0.01, "
 
 
 class FakeOpened:
-    def __init__(self, root, dialect="claude"):
+    def __init__(self, root):
         self.run = RunStore(root, create=True)
         self.all_stops = {r["stop_id"]: Stop(r["stop_id"], r["name"], r["gtfs_lat"], r["gtfs_lon"]) for r in ROWS}
-        spec = SimpleNamespace(dialect=dialect, concurrency=2)
+        spec = SimpleNamespace(dialect="claude-code", concurrency=2)
         self.ctx = SimpleNamespace(spec=spec, capturer=None, stop_event=threading.Event(), stop_reason="",
                                    images="browser")
-        self.servers = SimpleNamespace(ensure=lambda role: None)
         self.paths = SimpleNamespace(gtfs=root)
         self.req = SimpleNamespace(profile=SimpleNamespace(name="test"))
 
@@ -84,7 +83,7 @@ def wait_for(predicate, timeout=5.0):
 
 
 def stub_explore(monkeypatch, gate: threading.Event, result="found"):
-    def explore_one(ctx, row, shapes, slots, cancel):
+    def explore_one(ctx, row, shapes, cancel):
         while not gate.is_set():
             if cancel.is_set():
                 return "interrupted"
@@ -137,7 +136,7 @@ def test_reorder_and_explored_stops_need_again(opened, monkeypatch):
 
 
 def test_capture_failure_pauses_and_requeues(opened, monkeypatch):
-    def explore_one(ctx, row, shapes, slots, cancel):
+    def explore_one(ctx, row, shapes, cancel):
         ctx.stop_event.set()
         ctx.stop_reason = "the browser capture failed"
         return "failed"

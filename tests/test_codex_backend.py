@@ -63,8 +63,7 @@ def test_the_vision_client_attaches_each_image_and_reads_the_last_message(monkey
                                        {"role": "user", "content": [{"type": "text", "text": "REFERENCE"},
                                                                     {"type": "image_url", "image_url": {"url": pixel}},
                                                                     {"type": "text", "text": "PHOTO"},
-                                                                    {"type": "image_url", "image_url": {"url": pixel}}]}],
-                                      [], None, 0)
+                                                                    {"type": "image_url", "image_url": {"url": pixel}}]}])
     client.close()
     assert status == 200 and data["choices"][0]["message"]["content"] == '{"signs": []}'
     assert seen["images"] == [True, True] and seen["input"] == "REFERENCE\n[image 1]\nPHOTO\n[image 2]"
@@ -81,8 +80,8 @@ def test_a_usage_limit_stops_the_vision_client_for_good(monkeypatch):
 
     monkeypatch.setattr(agent.subprocess, "run", run)
     client = CodexClient("gpt-6-luna")
-    first = client.complete([{"role": "user", "content": "hi"}], [], None, 0)
-    second = client.complete([{"role": "user", "content": "hi"}], [], None, 0)
+    first = client.complete([{"role": "user", "content": "hi"}])
+    second = client.complete([{"role": "user", "content": "hi"}])
     client.close()
     assert first[0] == 0 and "usage limit" in first[1] and second[1] == client.fatal and len(calls) == 1
 

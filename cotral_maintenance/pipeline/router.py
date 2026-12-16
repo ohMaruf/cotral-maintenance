@@ -1,6 +1,5 @@
 import logging
 import math
-import queue
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,7 +8,7 @@ from ..caches import BudgetExhausted
 from ..geo import distance_m
 from ..provenance import utc_now
 from ..routes import load_shapes
-from .explore import explore_one, slot_pairs
+from .explore import explore_one
 from .run import Opened
 
 logger = logging.getLogger(__name__)
@@ -65,8 +64,7 @@ class Router:
         self.ctx = opened.ctx
         self.run = opened.run
         spec = self.ctx.spec
-        self.max_concurrency = spec.concurrency if spec.dialect == "llamacpp" else MAX_CONCURRENCY
-        self._slots = slot_pairs(spec) if spec.dialect == "llamacpp" else self._open_slots()
+        self.max_concurrency = MAX_CONCURRENCY
         self.run.query(QUEUE_SCHEMA)
         self.run.query("UPDATE queue SET state = 'queued', started_at = NULL WHERE state = 'running'")
         self.concurrency = self._clamp(concurrency or self.run.get_meta("router:concurrency", spec.concurrency))
@@ -80,18 +78,10 @@ class Router:
         self._closing = False
         self._dispatcher = threading.Thread(target=self._dispatch, name="router", daemon=True)
 
-    @staticmethod
-    def _open_slots() -> queue.Queue:
-        slots: queue.Queue = queue.Queue()
-        for _ in range(MAX_CONCURRENCY):
-            slots.put((None, None))
-        return slots
-
     def _clamp(self, n: int) -> int:
         return max(1, min(int(n), self.max_concurrency))
 
     def start(self) -> None:
-        self.opened.servers.ensure("explorer")
         self._dispatcher.start()
 
     def close(self) -> None:
@@ -276,7 +266,7 @@ class Router:
         status, reason = "crashed", None
         try:
             row = self.run.stop(stop_id)
-            status = explore_one(self.ctx, row, self._shapes_for(row), self._slots, cancel)
+            status = explore_one(self.ctx, row, self._shapes_for(row), cancel)
         except BudgetExhausted as error:
             status, reason = "skipped", f"Google budget: {error}"
             self.pause(reason)

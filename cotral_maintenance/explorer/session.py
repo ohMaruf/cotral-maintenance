@@ -335,7 +335,8 @@ class Session:
             raise ToolError(f"fov must be between {ZOOM_FOV[0]:.0f} and {ZOOM_FOV[1]:.0f}")
         c = self._candidate(candidate)
         self._check_reach(c.along, f"candidate {candidate}")
-        if c.status == "confirmed" and self.triangulated is not None:
+        triangulating = c.status == "confirmed" and self._refusal(c) is None
+        if triangulating and self.triangulated is not None:
             raise ToolError(f"a confirmed candidate gets one look_from, and candidate {self.triangulated} had it: "
                             f"submit_found a confirmed candidate")
         target = self.world.frame.to_xy(c.lat, c.lon)
@@ -350,7 +351,7 @@ class Session:
         heading = compass(target[0] - self._xy(pano)[0], target[1] - self._xy(pano)[1])
         along = self.world.path.along_near(self._xy(pano), c.along, 60.0)
         v = self._narrow(pano, heading, 0.0, fov, "look_from", along=along)
-        if c.status == "confirmed":
+        if triangulating:
             self.triangulated = c.index
         d = math.dist(self._xy(pano), target)
         text = (f"PHOTO {v.index}: candidate {candidate} seen from another panorama ({_m(along)}, {d:.0f} m from its "

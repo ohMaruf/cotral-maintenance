@@ -1187,6 +1187,13 @@ def test_a_confirmed_candidate_gets_one_look_from(session):
         session.look_from(1)
 
 
+def test_a_look_at_a_refused_candidate_is_not_its_triangulation(session):
+    spot_and_confirm(session, fermata_or_bus_text="yes", cotral_logo="yes")
+    session.candidates[0].offset = -5.0
+    session.look_from(1)
+    assert session.triangulated is None
+
+
 def test_a_sign_confirmed_only_by_its_design_does_not_stop_the_harness(tmp_path):
     s = scanning_session(tmp_path, FakeScanner({1: [(700.0, 500.0, 0.8), (900.0, 500.0, 0.8)]}),
                          FakeConfirmer(same_design_as_reference="yes"))

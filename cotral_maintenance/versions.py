@@ -58,5 +58,11 @@ def scorer_prompts_sha256() -> str:
 
 
 def score_detail(scorer: dict) -> dict:
-    return {"phase": "score", "scorer_version": SCORER_VERSION, "prompts_sha256": scorer_prompts_sha256(),
-            "scorer": scorer}
+    from .scorer.cli import prompt_sha256
+    from .settings import CLI_DIALECTS
+
+    detail = {"phase": "score", "scorer_version": SCORER_VERSION, "prompts_sha256": scorer_prompts_sha256(),
+              "scorer": scorer}
+    if scorer.get("dialect") in CLI_DIALECTS:
+        detail["cli_prompt_sha256"] = prompt_sha256()
+    return detail

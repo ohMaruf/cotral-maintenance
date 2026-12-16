@@ -5,12 +5,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from ..runstore import SCORE_COLUMNS, RunStore
 from ..scorer import questions as Q
-from ..explorer.agent import BACKENDS, EFFORT, cli_version, vision_client
+from ..explorer.agent import EFFORT, cli_version, vision_client
 from ..scorer.backends import LlamaCppReadout, LlamaCppSystemOne, Scorer, ScorerError, SystemOne
 from ..scorer.cli import CliScorer
 from ..scorer.imajev import Calibration, Engine
 from ..servers import fetch
-from ..settings import ROOT, ModelSpec, Paths
+from ..settings import CLI_DIALECTS, ROOT, ModelSpec, Paths
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +19,7 @@ STOPS_IN_FLIGHT = 2
 
 def make_scorer(spec: ModelSpec, paths: Paths) -> Scorer:
     describe = spec.describe()
-    if spec.dialect in BACKENDS:
+    if spec.dialect in CLI_DIALECTS:
         return CliScorer(vision_client(spec.dialect, spec.model, ROOT),
                          {**describe, "cli": cli_version(spec.dialect), "effort": EFFORT})
     if spec.dialect == "llamacpp-readout":
@@ -35,12 +35,14 @@ def make_scorer(spec: ModelSpec, paths: Paths) -> Scorer:
     return SystemOne(spec.server.url, describe)
 
 
-def scorable(run: RunStore, stop_ids: list[str]) -> list[str]:
+def scorable(run: RunStore, stop_ids: list[str], version: str | None = None) -> list[str]:
     wanted = set(stop_ids)
-    rows = run.query("SELECT e.stop_id FROM explorations e JOIN stops s USING (stop_id) "
-                     "LEFT JOIN scores sc USING (stop_id) WHERE e.status = 'found' AND e.stop_photos != '[]' "
-                     "AND sc.stop_id IS NULL ORDER BY s.position")
-    return [r["stop_id"] for r in rows if r["stop_id"] in wanted]
+    version = version or run.stamp.get("score", (None, None))[0]
+    rows = run.query("SELECT e.stop_id, sc.stop_id AS scored, sc.version AS scored_with FROM explorations e "
+                     "JOIN stops s USING (stop_id) LEFT JOIN scores sc USING (stop_id) "
+                     "WHERE e.status = 'found' AND e.stop_photos != '[]' ORDER BY s.position")
+    return [r["stop_id"] for r in rows if r["stop_id"] in wanted
+            and (r["scored"] is None or (version and r["scored_with"] and r["scored_with"] != version))]
 
 
 PHOTO_COLUMNS = "media, toward, pano_id, heading, fov, lat, lon"

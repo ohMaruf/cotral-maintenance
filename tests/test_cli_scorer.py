@@ -127,3 +127,34 @@ def test_the_codex_scorer_runs_terra_at_low_effort_through_the_explorer_client(m
     command = seen["command"]
     assert command[command.index("-m") + 1] == "gpt-6.1-terra" and 'model_reasoning_effort="low"' in command
     assert sum(a.startswith("--image=") for a in command) == 1 and "has_lamp:" in seen["input"]
+
+
+def test_the_cli_prompt_is_part_of_the_score_version(monkeypatch):
+    from cotral_maintenance import versions as V
+    from cotral_maintenance.scorer import cli
+
+    sonnet = load_profile(Paths.from_env(), "claude-haiku").scorer.describe()
+    imajev = load_profile(Paths.from_env(), "local-smoke").scorer.describe()
+    before = V.fingerprint(V.score_detail(sonnet)), V.fingerprint(V.score_detail(imajev))
+    monkeypatch.setattr(cli, "INSTRUCTIONS", cli.INSTRUCTIONS + " Be brief.")
+    assert "cli_prompt_sha256" not in V.score_detail(imajev)
+    assert V.fingerprint(V.score_detail(sonnet)) != before[0]
+    assert V.fingerprint(V.score_detail(imajev)) == before[1]
+
+
+def test_scores_of_another_version_are_scored_again(tmp_path):
+    from cotral_maintenance.runstore import SCORE_COLUMNS, RunStore
+
+    store = RunStore(tmp_path / "r", create=True)
+    store.add_stops([{"stop_id": s, "position": i, "name": s, "gtfs_lat": 0.0, "gtfs_lon": 0.0, "services": []}
+                     for i, s in enumerate(("f1", "f2", "f3", "f4"))])
+    with store.transaction() as c:
+        for s in ("f1", "f2", "f3", "f4"):
+            c.execute("INSERT INTO explorations (stop_id, status, stop_photos, explorer, harness, billed_static, "
+                      "billed_tiles, turns, seconds, started_at, finished_at, record) "
+                      "VALUES (?, 'found', '[\"a\"]', '{}', '{}', 0, 0, 0, 0, '', '', '{}')", (s,))
+    for s, version in (("f1", "old"), ("f2", "new"), ("f3", None)):
+        store.put_score({"stop_id": s, "photos": [], "scorer": {}, **{k: None for k in SCORE_COLUMNS},
+                         "answers": {}, "seconds": 1.0, "version": version, "invocation": 1})
+    assert score_module.scorable(store, ["f1", "f2", "f3", "f4"], "new") == ["f1", "f4"]
+    store.close()

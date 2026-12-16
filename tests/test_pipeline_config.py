@@ -161,8 +161,8 @@ def test_explorations_mix_versions_and_scores_dont(tmp_path, monkeypatch):
     req = SimpleNamespace(phases=("ingest",), allow_mixed=False)
     R._stamp_versions(store, 2, req, paths, None, "0.2.0", ["f1", "f2"])
     assert store.stamp["ingest"][1] == 2
-    monkeypatch.setattr(R, "scorable", lambda run, targets: True)
-    monkeypatch.setattr(store, "versions_in", lambda phase: {"old": 1})
+    monkeypatch.setattr(R, "scorable", lambda *a: ["f1"])
+    monkeypatch.setattr(store, "versions_in", lambda phase, ids=None: {"old": 1})
     score = SimpleNamespace(phases=("score",), allow_mixed=False)
     with pytest.raises(R.MixedVersions, match="score: this code is version"):
         R._stamp_versions(store, 3, score, paths, None, "0.2.0", ["f1", "f2"])

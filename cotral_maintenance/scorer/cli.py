@@ -69,6 +69,16 @@ def answer(q: Question, chosen: str) -> dict:
     return {**out, "reply": chosen}
 
 
+def prompt_sha256() -> str:
+    from . import questions as Q
+
+    close = {"pano_id": "a", "heading": 0.0, "fov": 60.0, "lat": 42.0, "lon": 12.0}
+    texts = Q.describe_photos([close, {**close, "fov": 110.0}], 42.0002, 12.0)
+    state = Q.state("<stop>", "<evidence>", texts)
+    texts = [SYSTEM, *(prompt(qs, state) for qs in (Q.questions(lamp=False), Q.questions(others=False)))]
+    return hashlib.sha256("\n\0\n".join(texts).encode()).hexdigest()
+
+
 def image_part(data: bytes) -> dict:
     with Image.open(io.BytesIO(data)) as img:
         if img.format != "JPEG":
@@ -86,8 +96,7 @@ class CliScorer:
         self._describe = describe
 
     def describe(self) -> dict:
-        return {**self._describe, "backend": "cli",
-                "instructions_sha256": hashlib.sha256((SYSTEM + INSTRUCTIONS).encode()).hexdigest()[:12]}
+        return {**self._describe, "backend": "cli", "prompt_sha256": prompt_sha256()}
 
     def answer(self, questions: list[Question], state: object, photos: list[bytes]) -> dict:
         if len(photos) > self.max_photos:

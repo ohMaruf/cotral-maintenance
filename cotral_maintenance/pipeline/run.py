@@ -248,11 +248,15 @@ def _stamp_versions(run: RunStore, seq: int, req: RunRequest, paths: Paths, osm:
     versions = {phase: V.fingerprint(d) for phase, d in details.items()}
     mixed = []
     for phase in req.phases:
-        will_write = (scorable(run, targets) or run.pending("explore", targets)) if phase == "score" \
+        rescored = scorable(run, targets, versions[phase]) if phase == "score" else []
+        will_write = (rescored or run.pending("explore", targets)) if phase == "score" \
             else run.pending(phase, targets)
         if not will_write:
             continue
-        others = {v: n for v, n in run.versions_in(phase).items() if v != versions[phase]}
+        replaced = set(rescored)
+        kept = None if phase != "score" else [r["stop_id"] for r in run.query("SELECT stop_id FROM scores")
+                                              if r["stop_id"] not in replaced]
+        others = {v: n for v, n in run.versions_in(phase, kept).items() if v != versions[phase]}
         unknown = others.pop(None, 0)
         if unknown:
             logger.warning("%s: %d rows were made before versions were recorded (version unknown)", phase, unknown)

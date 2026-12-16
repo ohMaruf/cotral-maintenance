@@ -1165,6 +1165,28 @@ def test_a_confirmed_cotral_sign_stops_the_harness_looking_further_in_that_call(
     assert [scan["photo"] for scan in s.scans] == [1, 4]
 
 
+def test_a_spot_confirmed_from_two_close_views_is_not_zoomed_on_again(tmp_path):
+    s = scanning_session(tmp_path, FakeScanner({1: [(700.0, 500.0, 0.8), (900.0, 500.0, 0.8)]}),
+                         FakeConfirmer(same_design_as_reference="yes"))
+    s.begin()
+    c = s.candidates[0]
+    x, y = s.world.frame.to_xy(c.lat, c.lon)
+    origin = s._camera(s.photos[0]).position
+    bearing = compass(x - origin[0], y - origin[1])
+    s.candidates = [c]
+    assert s._confirmed_spot(origin, bearing) == []
+    c.views = c.views * 2
+    assert c in s._confirmed_spot(origin, bearing)
+    assert s._confirmed_spot(origin, (bearing + 90) % 360) == []
+
+
+def test_a_confirmed_candidate_gets_one_look_from(session):
+    spot_and_confirm(session, fermata_or_bus_text="yes", cotral_logo="yes")
+    session.look_from(1)
+    with pytest.raises(ToolError, match="one look_from"):
+        session.look_from(1)
+
+
 def test_a_sign_confirmed_only_by_its_design_does_not_stop_the_harness(tmp_path):
     s = scanning_session(tmp_path, FakeScanner({1: [(700.0, 500.0, 0.8), (900.0, 500.0, 0.8)]}),
                          FakeConfirmer(same_design_as_reference="yes"))

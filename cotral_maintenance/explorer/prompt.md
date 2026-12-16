@@ -113,7 +113,7 @@ and 60 tiles for close views (a zoom or look_from costs about 2-4). Marking, the
 5. When a sweep shows something that may be the stop, zoom on it: when in doubt, zoom. The harness judges every
    zoom and settles it; when it reports a CONFIRMED candidate, submit_found it.
 6. A candidate seen from two different panoramas (mark_candidate with same_as on a look_from photo) gets a
-   triangulated, more accurate position. Do it if the tiles allow, then submit_found.
+   triangulated, more accurate position. Once a candidate is confirmed you get one look_from for this, then submit_found.
 7. There is no giving up: keep searching until you submit a confirmed stop. When the wide images are used up,
    zoom, look_from, mark and confirm what is left. When nothing is left to look with, the search ends by itself.
    confirm() judges a close view the confirmer has not answered on yet: asking again about the same photo gets

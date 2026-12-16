@@ -74,6 +74,8 @@ FAR_SIDE_TURNS = {"ahead": 40.0, "behind": 140.0}
 MAX_TILES = 60
 FREE_TILES = 100000
 SCAN_HITS_FREE = 6
+SPOT_M = 8.0
+SPOT_VIEWS = 2
 NAVY_SPOTS = 4
 NAVY_SCORE = SCAN_ZOOM_SCORE
 NAVY_TOP_MIN_DEG = -2.0
@@ -225,6 +227,7 @@ class Session:
         self.begun: ToolResult | None = None
         self.following = False
         self.settle_after = 0
+        self.triangulated: int | None = None
         self.confirms = 0
         self.calls = 0
         self.judged: set[int] = set()
@@ -332,6 +335,9 @@ class Session:
             raise ToolError(f"fov must be between {ZOOM_FOV[0]:.0f} and {ZOOM_FOV[1]:.0f}")
         c = self._candidate(candidate)
         self._check_reach(c.along, f"candidate {candidate}")
+        if c.status == "confirmed" and self.triangulated is not None:
+            raise ToolError(f"a confirmed candidate gets one look_from, and candidate {self.triangulated} had it: "
+                            f"submit_found a confirmed candidate")
         target = self.world.frame.to_xy(c.lat, c.lon)
         used = {self._photo(i).pano_id for i, _, _ in c.views}
         if from_m is not None:
@@ -344,6 +350,8 @@ class Session:
         heading = compass(target[0] - self._xy(pano)[0], target[1] - self._xy(pano)[1])
         along = self.world.path.along_near(self._xy(pano), c.along, 60.0)
         v = self._narrow(pano, heading, 0.0, fov, "look_from", along=along)
+        if c.status == "confirmed":
+            self.triangulated = c.index
         d = math.dist(self._xy(pano), target)
         text = (f"PHOTO {v.index}: candidate {candidate} seen from another panorama ({_m(along)}, {d:.0f} m from its "
                 f"estimated position), {self._narrow_note(v)}. It is aimed at the ESTIMATED position, so the object may "
@@ -768,6 +776,19 @@ class Session:
         return next((c for c in self.candidates[self.settle_after:] if self._refusal(c) is None
                      and (c.evidence == "cotral_sign" or self._plate(c.plate_text)[0] == own)), None)
 
+    def _confirmed_spot(self, origin, bearing: float) -> list[Candidate]:
+        direction = unit(bearing)
+        near = []
+        for c in self.candidates:
+            if c.status != "confirmed":
+                continue
+            x, y = self.world.frame.to_xy(c.lat, c.lon)
+            dx, dy = x - origin[0], y - origin[1]
+            ahead = dx * direction[0] + dy * direction[1]
+            if ahead > 0 and abs(dx * direction[1] - dy * direction[0]) <= SPOT_M:
+                near.append(c)
+        return near if sum(len(c.views) for c in near) >= SPOT_VIEWS else []
+
     def _settled_note(self) -> list[str]:
         c = self._settled()
         if c is None:
@@ -945,6 +966,12 @@ class Session:
             if self._settled():
                 break
             at = f"at {where(bearing, elevation)}"
+            spot = self._confirmed_spot(camera.position, bearing)
+            if spot:
+                lines.append(f"SCAN of photo {photo.index}: a possible stop sign {at}, where candidate "
+                             f"{spot[0].index} is already confirmed from {SPOT_VIEWS} close views or more: not zoomed "
+                             f"on again.")
+                continue
             try:
                 z = self._narrow(self._pano(photo.pano_id), bearing, max(-30.0, min(45.0, elevation)),
                                  DEFAULT_ZOOM_FOV, "zoom", along=photo.along, parent=photo.index)

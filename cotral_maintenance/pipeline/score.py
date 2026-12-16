@@ -5,10 +5,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from ..runstore import SCORE_COLUMNS, RunStore
 from ..scorer import questions as Q
+from ..explorer.agent import BACKENDS, EFFORT, cli_version, vision_client
 from ..scorer.backends import LlamaCppReadout, LlamaCppSystemOne, Scorer, ScorerError, SystemOne
+from ..scorer.cli import CliScorer
 from ..scorer.imajev import Calibration, Engine
 from ..servers import fetch
-from ..settings import ModelSpec, Paths
+from ..settings import ROOT, ModelSpec, Paths
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +19,9 @@ STOPS_IN_FLIGHT = 2
 
 def make_scorer(spec: ModelSpec, paths: Paths) -> Scorer:
     describe = spec.describe()
+    if spec.dialect in BACKENDS:
+        return CliScorer(vision_client(spec.dialect, spec.model, ROOT),
+                         {**describe, "cli": cli_version(spec.dialect), "effort": EFFORT})
     if spec.dialect == "llamacpp-readout":
         if "readout" not in spec.readout:
             raise ScorerError("the llamacpp-readout scorer needs [scorer.readout] readout = {repo, revision, file}")

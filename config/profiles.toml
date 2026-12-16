@@ -16,8 +16,9 @@
 #                          or "agy" (the same with the Antigravity CLI on the Google subscription; the binary is
 #                          $AGY, else agy on the PATH, else the one inside Gemini.app)
 #                          CLI agents always run at the lowest effort
-#                scorer:   "llamacpp-systemone" (a decision GGUF with its own head, e.g. H2O Lightning:
-#                          llama-server answers /v1/systemone), "llamacpp-readout" (Imajev GGUF on
+#                scorer:   "claude-code", "agy" or "codex" (the same subscription CLIs, one call per question set,
+#                          answering in JSON), "llamacpp-systemone" (a decision GGUF with its own head, e.g. H2O
+#                          Lightning: llama-server answers /v1/systemone), "llamacpp-readout" (Imajev GGUF on
 #                          llama-server + the trained readout, here) or "systemone" (Imajev's own server)
 #   model        the name sent as "model"
 #   concurrency  explorer: stops explored at once (each needs 2 server slots with llamacpp: explorer + confirmer)
@@ -32,19 +33,22 @@
 # Paths can be overridden with COTRAL_* environment variables (see cotral_maintenance/settings.py).
 
 [profiles.claude-haiku]
-description = "Claude Code subscription: Haiku explores, confirms and scans; Imajev-4B MLX scorer on the Mac"
-inherit = "local-smoke"
+description = "Claude Code subscription: Haiku explores, confirms and scans; Sonnet scores"
 
 [profiles.claude-haiku.explorer]
-inherit = false
 dialect = "claude-code"
 model = "haiku"
 concurrency = 4
 server = { kind = "none" }
 
+[profiles.claude-haiku.scorer]
+dialect = "claude-code"
+model = "sonnet"
+server = { kind = "none" }
+
 
 [profiles.claude-sonnet]
-description = "Claude Code subscription: Sonnet explores, confirms and scans; Imajev-4B MLX scorer on the Mac"
+description = "Claude Code subscription: Sonnet explores, confirms, scans and scores"
 inherit = "claude-haiku"
 
 [profiles.claude-sonnet.explorer]
@@ -52,21 +56,29 @@ model = "sonnet"
 
 
 [profiles.gemini-hydrogen]
-description = "Antigravity CLI subscription: Gemini 4 Hydrogen (low) explores, confirms and scans; Imajev-4B MLX scorer on the Mac"
+description = "Antigravity CLI subscription: Gemini 4 Hydrogen (low) explores, confirms and scans; Gemini 4 Neon (low) scores"
 inherit = "claude-haiku"
 
 [profiles.gemini-hydrogen.explorer]
 dialect = "agy"
 model = "gemini-4-hydrogen-low"
 
+[profiles.gemini-hydrogen.scorer]
+dialect = "agy"
+model = "gemini-4-neon-low"
+
 
 [profiles.codex-luna]
-description = "Codex CLI subscription: GPT-6 Luna (low) explores, confirms and scans; Imajev-4B MLX scorer on the Mac"
+description = "Codex CLI subscription: GPT-6 Luna (low) explores, confirms and scans; GPT-6.1 Terra (low) scores"
 inherit = "claude-haiku"
 
 [profiles.codex-luna.explorer]
 dialect = "codex"
 model = "gpt-6-luna"
+
+[profiles.codex-luna.scorer]
+dialect = "codex"
+model = "gpt-6.1-terra"
 
 
 [profiles.remote]

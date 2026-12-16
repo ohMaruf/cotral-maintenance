@@ -121,7 +121,7 @@ class Profile:
 
 
 EXPLORER_DIALECTS = ("llamacpp", "strict", "claude-code", "agy", "codex")
-SCORER_DIALECTS = ("llamacpp-readout", "systemone", "llamacpp-systemone")
+SCORER_DIALECTS = ("llamacpp-readout", "systemone", "llamacpp-systemone", "claude-code", "agy", "codex")
 
 
 def load_profiles(path: Path) -> dict[str, dict]:

@@ -67,7 +67,7 @@ def missing(values: dict) -> list[str]:
 def values(answers: dict) -> dict[str, float | None]:
     out = {}
     for name, a in answers.items():
-        if a is None:
+        if a is None or (a["type"] == "score" and a["score"] is None):
             out[name] = None
         elif a["type"] == "score":
             out[name] = round(a["score"] / max(float(k) for k in a["probabilities"]), 4)

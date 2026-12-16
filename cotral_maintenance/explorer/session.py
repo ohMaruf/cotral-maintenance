@@ -224,6 +224,7 @@ class Session:
         self.sites: list[dict] = []
         self.begun: ToolResult | None = None
         self.following = False
+        self.settle_after = 0
         self.confirms = 0
         self.calls = 0
         self.judged: set[int] = set()
@@ -268,10 +269,11 @@ class Session:
         if self.aerial is not None:
             from .aerial import caption
             parts.append(caption(self.world))
+        self.settle_after = len(self.candidates)
         shots, scanned, found = self._opening()
         past, past_shown = self._look_past()
         text = "\n\n".join([*parts, *(self._opening_caption(p, label) for p, label in shots), *scanned,
-                             *(["\n".join(past)] if past else []), self._state()])
+                             *(["\n".join(past)] if past else []), *self._settled_note(), self._state()])
         images = (([self.aerial] if self.aerial is not None else []) + [self._file(p) for p, _ in shots]
                   + [self._file(q) for q in found + past_shown])
         self.begun = self._log("begin", {}, ToolResult(text, images))
@@ -282,6 +284,7 @@ class Session:
         self._count_call()
         if facing is not None and facing not in SWEEP_TURNS:
             raise ToolError(f"facing must be one of {', '.join(SWEEP_TURNS)}")
+        self.settle_after = len(self.candidates)
         photo = self._sweep(at_m, facing, scan)
         lines = [self._sweep_caption(photo, at_m)]
         corner, extra = self._complete_corner(photo)
@@ -294,7 +297,7 @@ class Session:
             self._mark_seen_close(p)
         self._note_searched([photo, *extra])
         past, past_shown = self._look_past()
-        text = "\n".join([*lines, *scanned, *past]) + "\n\n" + self._state()
+        text = "\n".join([*lines, *scanned, *past, *self._settled_note()]) + "\n\n" + self._state()
         return self._log("sweep", args, ToolResult(text, [self._file(q) for q in [photo, *extra, *found, *past_shown]]))
 
     def zoom(self, photo: int, x: float, y: float, fov: float = DEFAULT_ZOOM_FOV, what: str | None = None) -> ToolResult:
@@ -760,10 +763,25 @@ class Session:
                 f"here, and plate digits this small are often misread{_digits_off(plate, own)}. It shows nothing "
                 f"either way)")
 
+    def _settled(self) -> Candidate | None:
+        own = self.world.stop.stop_id
+        return next((c for c in self.candidates[self.settle_after:] if self._refusal(c) is None
+                     and (c.evidence == "cotral_sign" or self._plate(c.plate_text)[0] == own)), None)
+
+    def _settled_note(self) -> list[str]:
+        c = self._settled()
+        if c is None:
+            return []
+        plate = f", its plate reads {c.plate_text!r}" if c.plate_text else ""
+        return [f"STOPPED LOOKING: candidate {c.index} is a CONFIRMED Cotral stop sign {self._where(c)}{plate}, so the "
+                f"harness took no more photos. submit_found({c.index})."]
+
     def _scan_all(self, photos: list[Photo]) -> tuple[list[str], list[Photo]]:
         lines: list[str] = []
         shown: list[Photo] = []
         for p in photos:
+            if self._settled():
+                break
             text, views = self._scan(p)
             if text:
                 lines.append(text)
@@ -924,6 +942,8 @@ class Session:
                               + blocked, *notes]), []
         lines, shown = [], []
         for bearing, elevation, _ in kept:
+            if self._settled():
+                break
             at = f"at {where(bearing, elevation)}"
             try:
                 z = self._narrow(self._pano(photo.pano_id), bearing, max(-30.0, min(45.0, elevation)),
@@ -973,6 +993,8 @@ class Session:
         return True
 
     def _look_past(self) -> tuple[list[str], list[Photo]]:
+        if self._settled():
+            return [], []
         start = self.world.starts[0].along
         ring_lo, ring_hi = self._ring_span()
         lo_limit, hi_limit = self.world.limits
@@ -1291,7 +1313,7 @@ class Session:
         start = self.world.starts[0].along
         for facing, at in (("ahead", start + SWEEP_STANDOFF_M), ("behind", start - SWEEP_STANDOFF_M)):
             target = min(range(len(self.cells)), key=lambda i: abs(self.cells[i] - at))
-            if len(first) + len(shots) >= MAX_OPENINGS or self.state[target] in CLOSED:
+            if len(first) + len(shots) >= MAX_OPENINGS or self.state[target] in CLOSED or self._settled():
                 continue
             options, _ = self._sweep_options(at, facing, None)
             if options:
@@ -1318,7 +1340,7 @@ class Session:
         scanned: list[str] = []
         found: list[Photo] = []
         for at, label, widens in anchors:
-            if len(shots) + len(taken) >= MAX_OPENINGS:
+            if len(shots) + len(taken) >= MAX_OPENINGS or self._settled():
                 continue
             target = min(range(len(self.cells)), key=lambda i: abs(self.cells[i] - at))
             if self.state[target] in CLOSED:
@@ -1777,13 +1799,20 @@ class Session:
                              for x, d, share in corners[:4]) + (f"; {len(corners) - 4} more" if len(corners) > 4 else ""))
         if self.candidates:
             lines.append("- candidates: " + "; ".join(
-                f"{c.index} {c.kind} at {self._where(c)} [{c.status}]" for c in self.candidates))
+                f"{c.index} {c.kind} at {self._where(c)} [{c.status}{self._plate_note(c)}]" for c in self.candidates))
         if self.explore_used >= EXPLORE_IMAGES and self.outcome is None:
             lines.append("- NO IMAGES LEFT: zoom, look_from, mark and confirm on the photos you have; the search ends "
                          "by itself when nothing is left.")
         if self.outcome:
             lines.append(f"- SEARCH OVER: {self.outcome['status']}")
         return "\n".join(lines)
+
+    def _plate_note(self, c: Candidate) -> str:
+        if not c.plate_text:
+            return ""
+        who = self._plate(c.plate_text)[0]
+        return f", plate {c.plate_text!r}" + (" = THIS stop" if who == self.world.stop.stop_id else
+                                              f" = {who}" if who else "")
 
     def _ranges(self, state: str) -> list[str]:
         out, start = [], None

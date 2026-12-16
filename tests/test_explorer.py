@@ -1155,6 +1155,29 @@ def test_a_scan_hit_becomes_a_zoom_judged_by_the_confirmer(tmp_path):
     assert s._file(zoom) in result.images
 
 
+def test_a_confirmed_cotral_sign_stops_the_harness_looking_further_in_that_call(tmp_path):
+    s = scanning_session(tmp_path, FakeScanner({1: [(700.0, 500.0, 0.8), (900.0, 500.0, 0.8)]}),
+                         FakeConfirmer(fermata_or_bus_text="yes", cotral_logo="yes"))
+    result = s.begin()
+    assert [scan["photo"] for scan in s.scans] == [1] and s.scans[0]["zooms"] == [3] and len(s.photos) == 3
+    assert "STOPPED LOOKING: candidate 1" in result.text and "submit_found(1)" in result.text
+    s.sweep(at_m=-40)
+    assert [scan["photo"] for scan in s.scans] == [1, 4]
+
+
+def test_a_sign_confirmed_only_by_its_design_does_not_stop_the_harness(tmp_path):
+    s = scanning_session(tmp_path, FakeScanner({1: [(700.0, 500.0, 0.8), (900.0, 500.0, 0.8)]}),
+                         FakeConfirmer(same_design_as_reference="yes"))
+    result = s.begin()
+    assert len(s.scans) == 2 and len(s.scans[0]["zooms"]) == 2 and "STOPPED LOOKING" not in result.text
+
+
+def test_the_state_says_whose_plate_a_candidate_shows(session):
+    spot_and_confirm(session, fermata_or_bus_text="yes", cotral_logo="yes")
+    session.candidates[0].plate_text = "N.f1"
+    assert "[confirmed, plate 'N.f1' = THIS stop]" in session._state()
+
+
 def test_a_scan_hit_that_does_not_look_like_a_bus_stop_is_only_noted(tmp_path):
     scanner = FakeScanner({1: [(300.0, 500.0, 0.1), (700.0, 500.0, 0.8)]})
     confirmer = FakeConfirmer()

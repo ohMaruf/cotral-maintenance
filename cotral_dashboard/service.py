@@ -5,6 +5,8 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from cotral_maintenance.models import Stop
+from cotral_maintenance.pipeline.export import rows as result_rows
+from cotral_maintenance.pipeline.export_xlsx import workbook_bytes
 from cotral_maintenance.runstore import RunStore
 
 from . import explorations as stored
@@ -112,6 +114,9 @@ class Service:
 
     def explorations(self, status: str | None, q: str | None, limit: int) -> list[ExplorationSummary]:
         return stored.summaries(self.run, status, q, limit)
+
+    def results_xlsx(self) -> bytes:
+        return workbook_bytes(result_rows(self.run))
 
     def search(self, q: str) -> list[StopHit]:
         needle = q.strip().lower()

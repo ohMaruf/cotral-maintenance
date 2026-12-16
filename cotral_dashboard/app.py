@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from .api import control, events, explorations, media, queue
+from .api import control, events, explorations, media, queue, results
 from .broadcast import Broadcaster
 from .service import Service, ViewOnly
 
@@ -48,7 +48,7 @@ def create_app(opener: Opener, frontend_dist: Path | None = None, poll_seconds: 
     async def view_only(_: Request, error: ViewOnly) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=409)
 
-    for module in (control, queue, explorations, media, events):
+    for module in (control, queue, explorations, media, events, results):
         app.include_router(module.router)
     if frontend_dist is not None:
         mount_frontend(app, frontend_dist)

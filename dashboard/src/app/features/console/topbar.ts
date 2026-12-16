@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import {
   LucideEye,
+  LucideFileSpreadsheet,
   LucideMinus,
   LucideOctagonAlert,
   LucidePause,
@@ -17,6 +18,7 @@ import { UiService } from '../../core/ui.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     LucideEye,
+    LucideFileSpreadsheet,
     LucideMinus,
     LucideOctagonAlert,
     LucidePause,

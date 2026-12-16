@@ -7,6 +7,7 @@ from ..fileutils import write_atomic
 from ..geo import distance_m
 from ..runstore import SCORE_COLUMNS, RunStore, media_path
 from ..scorer.questions import missing
+from .export_xlsx import workbook_bytes
 
 VISIBLE_MIN = 0.5
 COLUMNS = ("rank", "stop_id", "name", "needs_review", "review_reason", *SCORE_COLUMNS, "missing", "status", "evidence",
@@ -28,6 +29,7 @@ def rows(run: RunStore) -> list[dict]:
         d = dict(r)
         photos = json.loads(d.pop("stop_photos") or "[]")
         d["stop_photos"] = ";".join(str(media_path(run.root, p).relative_to(run.root)) for p in photos)
+        d["camera_lat"], d["camera_lon"], d["camera_heading"] = _camera(run, d["stop_id"], photos)
         d["explorer_model"] = json.loads(d.pop("explorer"))["model"] if d.get("explorer") else None
         d["scorer_model"] = json.loads(d.pop("scorer"))["model"] if d.get("scorer") else None
         if d["lat"] is not None:
@@ -39,6 +41,13 @@ def rows(run: RunStore) -> list[dict]:
     for i, d in enumerate(ranked, 1):
         d["rank"] = i
     return ranked + [d for d in out if d["needs_review"]]
+
+
+def _camera(run: RunStore, stop_id: str, photos: list[str]) -> tuple[float | None, float | None, float | None]:
+    for sha in photos:
+        for r in run.query("SELECT lat, lon, heading FROM photos WHERE stop_id = ? AND media = ?", (stop_id, sha)):
+            return r["lat"], r["lon"], r["heading"]
+    return None, None, None
 
 
 def _review(d: dict) -> tuple[bool, str]:
@@ -66,6 +75,7 @@ def write_results(run: RunStore) -> tuple[str, int]:
                          for k, v in d.items()})
     path = run.root / "results.csv"
     write_atomic(path, buffer.getvalue().encode("utf-8"))
+    write_atomic(run.root / "results.xlsx", workbook_bytes(data))
     write_atomic(run.root / "versions.json", json.dumps(versions(run), indent=1, ensure_ascii=False).encode("utf-8"))
     return str(path), len(data)
 

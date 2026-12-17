@@ -58,6 +58,17 @@
             }
           </select>
         </label>
+        <label>
+          <span class="sr">Missing at the stop</span>
+          <select [value]="view().missing ?? ''" (change)="setMissing($any($event.target).value)">
+            <option value="">Any amenities</option>
+            @for (a of amenities; track a.key) {
+              <option [value]="a.key" [selected]="view().missing === a.key">
+                Missing: {{ a.name.toLowerCase() }}
+              </option>
+            }
+          </select>
+        </label>
         <label class="check">
           <input
             type="checkbox"
@@ -126,7 +137,7 @@
                     }
                   </button>
                 </th>
-                <th scope="col">Missing at the stop</th>
+                <th scope="col">Shelter, seating, lamp</th>
                 <th scope="col">Review</th>
                 <th scope="col">Off the GTFS position</th>
                 <th scope="col" [attr.aria-sort]="ariaSort('date')">
@@ -170,7 +181,35 @@
                       <span class="muted">Not scored</span>
                     }
                   </td>
-                  <td>{{ r.missing.join(', ') }}</td>
+                  <td>
+                    @if (r.status === 'found') {
+                      <span class="amenities">
+                        @for (a of amenities; track a.key) {
+                          @let state = amenityState(r, a);
+                          <span
+                            [class]="'amenity ' + state"
+                            role="img"
+                            [attr.aria-label]="amenityLabel(state, a)"
+                            [title]="amenityLabel(state, a)"
+                          >
+                            @switch (a.key) {
+                              @case ('shelter') {
+                                <svg lucideUmbrella size="16" aria-hidden="true"></svg>
+                              }
+                              @case ('seating') {
+                                <svg lucideArmchair size="16" aria-hidden="true"></svg>
+                              }
+                              @case ('lamp') {
+                                <svg lucideLampFloor size="16" aria-hidden="true"></svg>
+                              }
+                            }
+                          </span>
+                        }
+                      </span>
+                    } @else {
+                      <span class="muted">–</span>
+                    }
+                  </td>
                   <td>
                     @if (r.needs_review) {
                       <span class="badge not_found" [attr.title]="r.review_reason"

@@ -8,6 +8,9 @@ import {
   LucideFileSpreadsheet,
   LucideLoaderCircle,
   LucideSearch,
+  LucideArmchair,
+  LucideLampFloor,
+  LucideUmbrella,
 } from '@lucide/angular';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { ResultRow } from '../../core/api.types';
@@ -17,7 +20,10 @@ import { meters, minutes } from '../../core/format';
 import { levelTone } from '../../core/outcome-text';
 import {
   DEFAULT_VIEW,
+  AMENITIES,
   ResultsView,
+  amenityLabel,
+  amenityState,
   SortKey,
   STATUSES,
   filterResults,
@@ -37,12 +43,15 @@ import { Stat, StatCards } from '../../shared/stat-cards';
   imports: [
     RouterLink,
     StatCards,
+    LucideArmchair,
     LucideArrowDown,
     LucideArrowLeft,
     LucideArrowUp,
     LucideFileSpreadsheet,
+    LucideLampFloor,
     LucideLoaderCircle,
     LucideSearch,
+    LucideUmbrella,
   ],
   templateUrl: './results-page.html',
   styleUrl: './results-page.scss',
@@ -77,7 +86,10 @@ export class ResultsPage {
       { label: 'Found', value: String(s.found), tone: 'found' },
       { label: 'Not found', value: String(s.notFound) },
       { label: 'In queue', value: String(queued) },
-      { label: 'Average search time', value: s.averageSeconds === null ? 'None yet' : minutes(s.averageSeconds) },
+      {
+        label: 'Average search time',
+        value: s.averageSeconds === null ? 'None yet' : minutes(s.averageSeconds),
+      },
     ];
   });
 
@@ -98,6 +110,14 @@ export class ResultsPage {
       queryParams: viewToQuery({ ...this.view(), ...change }),
       replaceUrl: true,
     });
+  }
+
+  protected readonly amenities = AMENITIES;
+  protected readonly amenityState = amenityState;
+  protected readonly amenityLabel = amenityLabel;
+
+  protected setMissing(value: string): void {
+    this.update({ missing: AMENITIES.find((a) => a.key === value)?.key ?? null });
   }
 
   protected setStatus(value: string): void {

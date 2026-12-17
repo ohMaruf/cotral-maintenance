@@ -1,7 +1,10 @@
 import { ResultRow } from './api.types';
 import {
+  AMENITIES,
   DEFAULT_VIEW,
   ResultsView,
+  amenityLabel,
+  amenityState,
   filterResults,
   nextSort,
   resultsStats,
@@ -80,10 +83,18 @@ describe('results view', () => {
       q: null,
       status: null,
       review: null,
+      missing: null,
       sort: null,
       dir: null,
     });
-    const v = view({ q: 'latina', status: 'found', review: true, sort: 'name', dir: 'desc' });
+    const v = view({
+      q: 'latina',
+      status: 'found',
+      review: true,
+      missing: 'seating',
+      sort: 'name',
+      dir: 'desc',
+    });
     const query = viewToQuery(v) as Record<string, string>;
     expect(viewFromQuery((k) => query[k] ?? null)).toEqual(v);
   });
@@ -96,5 +107,19 @@ describe('results view', () => {
   it('counts found and not found and averages the search time', () => {
     expect(resultsStats(ROWS)).toMatchObject({ found: 2, notFound: 1, averageSeconds: 120 });
     expect(resultsStats([]).averageSeconds).toBeNull();
+  });
+
+  it('marks amenities present, missing or unknown and filters by a missing one', () => {
+    const shelter = AMENITIES[0];
+    const scored = row({ missing: ['Shelter'] });
+    expect(amenityState(scored, shelter)).toBe('missing');
+    expect(amenityState(scored, AMENITIES[1])).toBe('present');
+    expect(amenityState(row({ condition: null }), shelter)).toBe('unknown');
+    expect(amenityLabel('missing', shelter)).toBe('No shelter');
+    const view = { ...DEFAULT_VIEW, missing: 'shelter' as const };
+    expect(filterResults([scored, row({ stop_id: 'x' })], view).map((r) => r.stop_id)).toEqual([
+      'f1',
+    ]);
+    expect(viewFromQuery((k) => (k === 'missing' ? 'lamp' : null)).missing).toBe('lamp');
   });
 });

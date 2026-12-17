@@ -8,6 +8,7 @@ export interface ResultsView {
   q: string;
   status: ExploreStatus | null;
   review: boolean;
+  missing: AmenityKey | null;
   sort: SortKey;
   dir: SortDir;
 }
@@ -16,9 +17,36 @@ export const DEFAULT_VIEW: ResultsView = {
   q: '',
   status: null,
   review: false,
+  missing: null,
   sort: 'condition',
   dir: 'asc',
 };
+
+export type AmenityKey = 'shelter' | 'seating' | 'lamp';
+export type AmenityState = 'present' | 'missing' | 'unknown';
+
+export interface Amenity {
+  key: AmenityKey;
+  name: string;
+}
+
+export const AMENITIES: Amenity[] = [
+  { key: 'shelter', name: 'Shelter' },
+  { key: 'seating', name: 'Seating' },
+  { key: 'lamp', name: 'Street lamp' },
+];
+
+export function amenityState(row: ResultRow, amenity: Amenity): AmenityState {
+  if (row.condition === null) return 'unknown';
+  return row.missing.includes(amenity.name) ? 'missing' : 'present';
+}
+
+export function amenityLabel(state: AmenityState, amenity: Amenity): string {
+  const name = amenity.name.toLowerCase();
+  if (state === 'missing') return `No ${name}`;
+  if (state === 'present') return `Has a ${name}`;
+  return `${amenity.name}: not known yet`;
+}
 
 export const STATUSES: ExploreStatus[] = ['found', 'not_found', 'no_imagery', 'error'];
 const SORTS: SortKey[] = ['condition', 'name', 'id', 'date'];
@@ -34,6 +62,7 @@ export function viewFromQuery(get: (key: string) => string | null): ResultsView 
     q: get('q') ?? '',
     status: status && STATUSES.includes(status) ? status : null,
     review: get('review') === '1',
+    missing: AMENITIES.find((a) => a.key === get('missing'))?.key ?? null,
     sort: sort && SORTS.includes(sort) ? sort : DEFAULT_VIEW.sort,
     dir: get('dir') === 'desc' ? 'desc' : get('dir') === 'asc' ? 'asc' : DEFAULT_VIEW.dir,
   };
@@ -44,13 +73,14 @@ export function viewToQuery(view: ResultsView): Record<string, string | null> {
     q: view.q.trim() || null,
     status: view.status,
     review: view.review ? '1' : null,
+    missing: view.missing,
     sort: view.sort === DEFAULT_VIEW.sort ? null : view.sort,
     dir: view.dir === DEFAULT_VIEW.dir ? null : view.dir,
   };
 }
 
 export function isFiltered(view: ResultsView): boolean {
-  return view.q.trim() !== '' || view.status !== null || view.review;
+  return view.q.trim() !== '' || view.status !== null || view.review || view.missing !== null;
 }
 
 export function filterResults(rows: ResultRow[], view: ResultsView): ResultRow[] {
@@ -61,7 +91,9 @@ export function filterResults(rows: ResultRow[], view: ResultsView): ResultRow[]
         r.name.toLowerCase().includes(needle) ||
         r.stop_id.toLowerCase().includes(needle)) &&
       (view.status === null || r.status === view.status) &&
-      (!view.review || r.needs_review),
+      (!view.review || r.needs_review) &&
+      (view.missing === null ||
+        r.missing.includes(AMENITIES.find((a) => a.key === view.missing)!.name)),
   );
 }
 

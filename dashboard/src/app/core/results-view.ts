@@ -99,16 +99,14 @@ export function nextSort(view: ResultsView, key: SortKey): ResultsView {
 export interface ResultsStats {
   found: number;
   notFound: number;
-  scored: number;
-  average: number | null;
+  averageSeconds: number | null;
 }
 
 export function resultsStats(rows: ResultRow[]): ResultsStats {
-  const scores = rows.filter((r) => r.condition !== null).map((r) => r.condition as number);
+  const times = rows.filter((r) => r.seconds !== null).map((r) => r.seconds as number);
   return {
     found: rows.filter((r) => r.status === 'found').length,
     notFound: rows.filter((r) => r.status === 'not_found').length,
-    scored: scores.length,
-    average: scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null,
+    averageSeconds: times.length ? times.reduce((a, b) => a + b, 0) / times.length : null,
   };
 }

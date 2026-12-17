@@ -21,7 +21,7 @@ def rows(run: RunStore, stop_id: str | None = None) -> list[dict]:
     for r in run.query("""
         SELECT s.stop_id, s.name, s.gtfs_lat, s.gtfs_lon, st.source AS start_source, st.lat AS start_lat,
                st.lon AS start_lon, e.status, e.reason AS explore_reason, e.lat, e.lon, e.evidence, e.plate_text,
-               e.position_basis, e.scan_date, e.finished_at, e.stop_photos, e.explorer, sc.scorer, st.version AS ingest_version,
+               e.position_basis, e.scan_date, e.finished_at, e.seconds AS explore_seconds, e.stop_photos, e.explorer, sc.scorer, st.version AS ingest_version,
                e.version AS explore_version, sc.version AS score_version,
                """ + ", ".join(f"sc.{c}" for c in SCORE_COLUMNS) + """
         FROM stops s LEFT JOIN starts st USING (stop_id) LEFT JOIN explorations e USING (stop_id)

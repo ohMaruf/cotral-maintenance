@@ -17,7 +17,7 @@ const RECENT_LIMIT = 40;
         <h2>
           Recently finished <span class="count mono">{{ items().length }}</span>
         </h2>
-        <a routerLink="/results">See all results</a>
+        <a routerLink="/results">See all {{ explored() }} results</a>
       </header>
       <ul>
         @for (e of items(); track e.stop_id) {
@@ -137,6 +137,7 @@ export class FinishedList {
   private readonly store = inject(DashboardStore);
   private readonly clock = inject(Clock);
   protected readonly items = computed(() => this.store.explorations().slice(0, RECENT_LIMIT));
+  protected readonly explored = computed(() => this.store.state()?.counts.explored ?? this.store.explorations().length);
   protected dur(seconds: number): string {
     return seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`;
   }

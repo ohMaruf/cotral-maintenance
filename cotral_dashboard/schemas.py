@@ -158,6 +158,7 @@ class ResultRow(BaseModel):
     review_reason: str | None
     from_gtfs_m: float | None
     finished_at: str | None
+    seconds: float | None
 
 
 class StartPosition(BaseModel):

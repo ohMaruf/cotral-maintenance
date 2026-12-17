@@ -22,6 +22,7 @@ function row(over: Partial<ResultRow>): ResultRow {
     review_reason: null,
     from_gtfs_m: 10,
     finished_at: '2026-12-01T10:00:00Z',
+    seconds: 120,
     ...over,
   };
 }
@@ -92,8 +93,8 @@ describe('results view', () => {
     expect(viewFromQuery((k) => query[k] ?? null)).toEqual(DEFAULT_VIEW);
   });
 
-  it('counts found, not found, scored and the average condition', () => {
-    expect(resultsStats(ROWS)).toEqual({ found: 2, notFound: 1, scored: 3, average: 40 });
-    expect(resultsStats([]).average).toBeNull();
+  it('counts found and not found and averages the search time', () => {
+    expect(resultsStats(ROWS)).toMatchObject({ found: 2, notFound: 1, averageSeconds: 120 });
+    expect(resultsStats([]).averageSeconds).toBeNull();
   });
 });

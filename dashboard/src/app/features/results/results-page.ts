@@ -13,7 +13,7 @@ import { ApiService, errorMessage } from '../../core/api.service';
 import { ResultRow } from '../../core/api.types';
 import { DashboardStore } from '../../core/dashboard.store';
 import { ExportService } from '../../core/export.service';
-import { meters } from '../../core/format';
+import { meters, minutes } from '../../core/format';
 import { levelTone } from '../../core/outcome-text';
 import {
   DEFAULT_VIEW,
@@ -76,9 +76,8 @@ export class ResultsPage {
     return [
       { label: 'Found', value: String(s.found), tone: 'found' },
       { label: 'Not found', value: String(s.notFound) },
-      { label: 'Scored', value: String(s.scored) },
       { label: 'In queue', value: String(queued) },
-      { label: 'Average condition', value: s.average === null ? 'None yet' : `${s.average} / 100` },
+      { label: 'Average search time', value: s.averageSeconds === null ? 'None yet' : minutes(s.averageSeconds) },
     ];
   });
 

@@ -12,6 +12,11 @@ export function duration(totalSeconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
 
+export function minutes(totalSeconds: number): string {
+  const m = Math.round(totalSeconds / 60);
+  return m < 1 ? 'under 1 min' : `${m} min`;
+}
+
 export function ago(iso: string | null, now: number): string {
   if (!iso) return '';
   const s = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));

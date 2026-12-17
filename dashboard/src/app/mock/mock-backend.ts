@@ -384,6 +384,7 @@ export class MockBackend {
             ? null
             : Math.round(haversine(e.gtfs_lat, e.gtfs_lon, e.lat, e.lon) * 10) / 10,
         finished_at: e.finished_at,
+        seconds: e.seconds ?? null,
       };
     });
   }

@@ -73,13 +73,13 @@
         </label>
 
         <div class="search">
-          <label class="lab" for="add-search">Find a stop by name</label>
+          <label class="lab" for="add-search">Find a stop by name or ID</label>
           <input
             id="add-search"
             class="field"
             type="search"
             autocomplete="off"
-            placeholder="Borgo Podgora"
+            placeholder="Borgo Podgora or f3297"
             [ngModel]="query()"
             (ngModelChange)="query.set($event)"
           />

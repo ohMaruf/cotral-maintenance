@@ -115,6 +115,7 @@ export interface ResultRow {
   review_reason: string | null;
   from_gtfs_m: number | null;
   finished_at: string | null;
+  seconds: number | null;
 }
 
 export interface StopOutcome {

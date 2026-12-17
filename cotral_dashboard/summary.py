@@ -39,5 +39,6 @@ def result_rows(run: RunStore) -> list[ResultRow]:
         level=level(score(d.get("condition"))),
         missing=[L.MISSING_NAMES[m] for m in d["missing"].split(";")] if d.get("missing") else [],
         needs_review=bool(d["needs_review"]), review_reason=d["review_reason"] or None,
-        from_gtfs_m=d.get("found_from_gtfs_m"), finished_at=d.get("finished_at"))
+        from_gtfs_m=d.get("found_from_gtfs_m"), finished_at=d.get("finished_at"),
+        seconds=d.get("explore_seconds"))
         for d in rows(run) if d["status"] is not None]

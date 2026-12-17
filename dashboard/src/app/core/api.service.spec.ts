@@ -2,6 +2,7 @@ import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ApiService, errorMessage } from './api.service';
+import { settingsView } from './testing';
 
 describe('ApiService', () => {
   let api: ApiService;
@@ -71,5 +72,27 @@ describe('ApiService', () => {
     });
     expect(errorMessage(error)).toBe('view-only: the router is not running');
     expect(errorMessage(new HttpErrorResponse({ status: 0 }))).toBe('The server is not reachable');
+  });
+
+  it('reads and saves the settings', () => {
+    api.settings().subscribe();
+    http.expectOne('/api/settings').flush({});
+    const settings = settingsView().current;
+    api.saveSettings(settings).subscribe();
+    const req = http.expectOne('/api/settings');
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual(settings);
+    req.flush({});
+  });
+
+  it('asks for a fresh app check only when told to', () => {
+    api.cliStatus(true).subscribe();
+    http
+      .expectOne((r) => r.url === '/api/settings/clis' && r.params.get('refresh') === 'true')
+      .flush([]);
+    api.cliStatus(false).subscribe();
+    http
+      .expectOne((r) => r.url === '/api/settings/clis' && r.params.get('refresh') === 'false')
+      .flush([]);
   });
 });

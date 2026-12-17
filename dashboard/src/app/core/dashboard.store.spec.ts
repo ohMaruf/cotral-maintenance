@@ -45,7 +45,7 @@ describe('DashboardStore', () => {
 
   it('loads state, queue, running and explorations', () => {
     flushStart();
-    expect(store.state()?.run).toBe('test-run');
+    expect(store.state()?.concurrency).toBe(4);
     expect(store.queued().map((i) => i.stop_id)).toEqual(['a', 'b', 'c']);
   });
 

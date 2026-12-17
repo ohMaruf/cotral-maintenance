@@ -5,6 +5,7 @@ export class UiService {
   readonly addOpen = signal(false);
   readonly helpOpen = signal(false);
   readonly viewerOpen = signal(false);
+  readonly settingsOpen = signal(false);
 
   openAdd(): void {
     this.addOpen.set(true);
@@ -12,5 +13,9 @@ export class UiService {
 
   closeAdd(): void {
     this.addOpen.set(false);
+  }
+
+  openSettings(): void {
+    this.settingsOpen.set(true);
   }
 }

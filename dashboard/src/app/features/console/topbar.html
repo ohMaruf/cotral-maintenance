@@ -1,10 +1,6 @@
 @if (state(); as s) {
   <header>
     <div class="row">
-      <div class="run">
-        <span class="name">{{ s.run }}</span>
-      </div>
-
       @if (!s.router) {
         <span
           class="viewonly"
@@ -122,6 +118,10 @@
       } @else {
         <span class="muted">Controls are off</span>
       }
+      <button type="button" class="btn" (click)="ui.openSettings()">
+        <svg lucideSettings size="14" aria-hidden="true"></svg>
+        Settings
+      </button>
     </div>
 
     @if (blocked()) {

@@ -7,6 +7,7 @@ import {
   LucidePause,
   LucidePlay,
   LucidePlus,
+  LucideSettings,
   LucideUnplug,
   LucidePlugZap,
 } from '@lucide/angular';
@@ -24,6 +25,7 @@ import { UiService } from '../../core/ui.service';
     LucidePause,
     LucidePlay,
     LucidePlus,
+    LucideSettings,
     LucideUnplug,
     LucidePlugZap,
   ],

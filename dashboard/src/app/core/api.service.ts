@@ -3,11 +3,14 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
   AddReport,
+  AgentSettings,
+  CliStatus,
   ExploreStatus,
   ExplorationSummary,
   QueueItem,
   RouterState,
   RunningStop,
+  SettingsView,
   StopDetail,
   StopHit,
   StopRow,
@@ -91,5 +94,19 @@ export class ApiService {
 
   setConcurrency(concurrency: number): Observable<RouterState> {
     return this.http.put<RouterState>('/api/control/concurrency', { concurrency });
+  }
+
+  settings(): Observable<SettingsView> {
+    return this.http.get<SettingsView>('/api/settings');
+  }
+
+  saveSettings(settings: AgentSettings): Observable<SettingsView> {
+    return this.http.put<SettingsView>('/api/settings', settings);
+  }
+
+  cliStatus(refresh: boolean): Observable<CliStatus[]> {
+    return this.http.get<CliStatus[]>('/api/settings/clis', {
+      params: { refresh: String(refresh) },
+    });
   }
 }

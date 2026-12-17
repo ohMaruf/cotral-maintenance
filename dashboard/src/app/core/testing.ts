@@ -1,16 +1,18 @@
 import {
   AgentEvent,
+  CliStatus,
   ExplorationSummary,
   Photo,
   QueueItem,
   RouterState,
   RunningStop,
+  SettingsView,
 } from './api.types';
+import { mockSettingsView } from '../mock/mock-settings';
 
 export function routerState(over: Partial<RouterState> = {}): RouterState {
   return {
     router: true,
-    run: 'test-run',
     paused: false,
     pause_reason: null,
     concurrency: 4,
@@ -64,6 +66,7 @@ export function runningStop(id: string, over: Partial<RunningStop> = {}): Runnin
     last_photo_url: '/api/live/x/1.jpg',
     last_event: event('sweep(along=10)'),
     cancelling: false,
+    agents: null,
     ...over,
   };
 }
@@ -104,6 +107,22 @@ export function summary(id: string, over: Partial<ExplorationSummary> = {}): Exp
     finished_at: '2026-12-15T10:00:00Z',
     photos: 3,
     cover_url: null,
+    ...over,
+  };
+}
+
+export function settingsView(over: Partial<SettingsView> = {}): SettingsView {
+  return { ...mockSettingsView(), ...over };
+}
+
+export function cliStatus(cli: CliStatus['cli'], over: Partial<CliStatus> = {}): CliStatus {
+  return {
+    cli,
+    installed: true,
+    logged_in: true,
+    detail: '',
+    models: null,
+    checked_at: '2026-12-17T10:00:00Z',
     ...over,
   };
 }

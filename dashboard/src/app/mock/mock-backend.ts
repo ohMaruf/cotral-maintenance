@@ -10,8 +10,10 @@ import {
   RouterState,
   RunningStop,
   StopDetail,
+  SettingsView,
   StopHit,
 } from '../core/api.types';
+import { mockCliStatus, mockSettingsView, validateSettings } from './mock-settings';
 import { haversine, parseIdPreview } from '../core/format';
 import {
   IMAGE_COUNT,
@@ -64,6 +66,7 @@ export class MockBackend {
   private readonly random = rng(11);
   private queue: QueueItem[] = [];
   private agents: Agent[] = [];
+  private settings: SettingsView = mockSettingsView();
   private explored = new Map<string, Stored>();
   private paused = false;
   private pauseReason: string | null = null;
@@ -106,6 +109,10 @@ export class MockBackend {
     if (method === 'GET' && path === '/api/health') return ok({ ok: true });
     if (method === 'GET' && path === '/api/state') return ok(this.stateOf());
     if (method === 'GET' && path === '/api/queue') return ok(this.queueSorted());
+    if (method === 'GET' && path === '/api/settings') return ok(this.settings);
+    if (method === 'GET' && path === '/api/settings/clis')
+      return { ...ok(mockCliStatus()), delay: query.get('refresh') === 'true' ? 1500 : 150 };
+    if (method === 'PUT' && path === '/api/settings') return this.saveSettings(body);
     if (method === 'GET' && path === '/api/running') return ok(this.runningStops());
     if (method === 'GET' && path === '/api/explorations') return ok(this.explorations(query));
     if (method === 'GET' && path === '/api/stops')
@@ -143,6 +150,20 @@ export class MockBackend {
       return ok(this.stateOf());
     }
     return fail(404, 'not found');
+  }
+
+  private saveSettings(body: Record<string, unknown>): MockResponse {
+    const problem = validateSettings(body, this.settings);
+    if (problem) return fail(422, problem);
+    this.settings = {
+      ...this.settings,
+      configured: true,
+      current: body as unknown as SettingsView['current'],
+      live: this.agents.length > 0,
+      running_with_other_settings: this.agents.length,
+    };
+    this.emitState();
+    return ok(this.settings);
   }
 
   private setCapture(connected: boolean): void {
@@ -185,7 +206,6 @@ export class MockBackend {
     const count = (s: ExploreStatus) => statuses.filter((x) => x === s).length;
     return {
       router: this.router,
-      run: 'default',
       paused: this.paused,
       pause_reason: this.pauseReason,
       concurrency: this.concurrency,
@@ -237,6 +257,7 @@ export class MockBackend {
       last_photo_url: a.photos.at(-1)?.url ?? null,
       last_event: a.events.at(-1) ?? null,
       cancelling: a.cancelling,
+      agents: this.settings.current,
     }));
   }
 

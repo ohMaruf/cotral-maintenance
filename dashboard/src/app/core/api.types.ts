@@ -3,7 +3,6 @@ export type ExploreStatus = 'found' | 'not_found' | 'no_imagery' | 'error';
 
 export interface RouterState {
   router: boolean;
-  run: string;
   paused: boolean;
   pause_reason: string | null;
   concurrency: number;
@@ -83,6 +82,7 @@ export interface RunningStop {
   last_photo_url: string | null;
   last_event: AgentEvent | null;
   cancelling: boolean;
+  agents: AgentSettings | null;
 }
 
 export interface ExplorationSummary {
@@ -146,3 +146,60 @@ export interface StopEvent {
 }
 
 export type StopRow = [stop_id: string, name: string, lat: number, lon: number];
+
+export type CliId = 'claude-code' | 'codex' | 'agy';
+export type AgentRole = 'explorer' | 'scorer';
+
+export interface AgentChoice {
+  cli: CliId;
+  model: string;
+}
+
+export interface AgentSettings {
+  explorer: AgentChoice;
+  scorer: AgentChoice;
+  max_turns: number;
+}
+
+export interface CliOption {
+  id: CliId;
+  name: string;
+  app: string;
+  label: string;
+}
+
+export interface ModelOption {
+  id: string;
+  cli: CliId;
+  label: string;
+  description: string;
+  tier: 'light' | 'strong';
+  recommended_for: AgentRole[];
+}
+
+export interface TurnLimits {
+  min: number;
+  max: number;
+  default: number;
+  search_limit_m: number;
+}
+
+export interface SettingsView {
+  configured: boolean;
+  current: AgentSettings;
+  defaults: AgentSettings;
+  clis: CliOption[];
+  models: ModelOption[];
+  turns: TurnLimits;
+  live: boolean;
+  running_with_other_settings: number;
+}
+
+export interface CliStatus {
+  cli: CliId;
+  installed: boolean;
+  logged_in: boolean | null;
+  detail: string;
+  models: string[] | null;
+  checked_at: string;
+}

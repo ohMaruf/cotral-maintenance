@@ -8,8 +8,15 @@
     }
   </div>
 }
-<router-outlet />
-<app-add-drawer />
+@if (settings.ready()) {
+  @if (settings.needsSetup()) {
+    <app-setup-page />
+  } @else {
+    <router-outlet />
+    <app-add-drawer />
+    <app-settings-dialog />
+  }
+}
 @if (ui.helpOpen()) {
   <app-shortcut-help (closed)="ui.helpOpen.set(false)" />
 }

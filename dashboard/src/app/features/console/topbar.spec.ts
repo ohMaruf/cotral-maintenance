@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { DashboardStore } from '../../core/dashboard.store';
+import { UiService } from '../../core/ui.service';
 import { routerState } from '../../core/testing';
 import { Topbar } from './topbar';
 
@@ -24,4 +25,16 @@ describe('Topbar', () => {
       expect(link.textContent?.trim()).toBe('Export to Excel');
     });
   }
+
+  it('opens the settings and shows no run name', () => {
+    TestBed.inject(DashboardStore).state.set(routerState());
+    fixture.detectChanges();
+    const ui = TestBed.inject(UiService);
+    const button = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+    ).find((b) => b.textContent?.trim() === 'Settings')!;
+    button.click();
+    expect(ui.settingsOpen()).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.run')).toBeNull();
+  });
 });

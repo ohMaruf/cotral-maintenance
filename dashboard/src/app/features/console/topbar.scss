@@ -11,16 +11,6 @@ header {
   flex-wrap: wrap;
 }
 
-.run {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  .name {
-    font-weight: 600;
-    font-size: 15px;
-  }
-}
-
 .status,
 .viewonly,
 .capture {

@@ -175,7 +175,8 @@
                   <td>
                     @if (r.condition !== null) {
                       <span class="score" [attr.data-level]="tone(r.level ?? '')">
-                        <strong class="mono">{{ r.condition }}</strong>
+                        <strong class="mono">{{ r.condition }}</strong
+                        ><span class="of mono"> / 20</span>
                         {{ r.level }}
                       </span>
                     } @else {

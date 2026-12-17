@@ -8,7 +8,7 @@ from cotral_maintenance.models import Stop
 from cotral_maintenance.pipeline import router as R
 from cotral_maintenance.pipeline.router import Router, Spot, pick
 from cotral_maintenance.runstore import RunStore
-from cotral_maintenance.settings import DEFAULT_SETTINGS, Agent, AgentSettings
+from cotral_maintenance.settings import DEFAULT_SETTINGS, AgentSettings
 
 DEG_PER_100M = 100 / 111_320
 
@@ -170,7 +170,7 @@ def test_new_settings_apply_to_stops_started_after_the_change(opened, monkeypatc
     router.add(["s0", "s1"])
     router.start()
     wait_for(lambda: "s0" in used)
-    gemini = AgentSettings(Agent("agy", "gemini-4-hydrogen-low"), Agent("codex", "gpt-6.1-terra"), 20)
+    gemini = AgentSettings("agy", "gemini-4-hydrogen-low", "gemini-4-neon-low", 20)
     router.set_agents(gemini)
     snapshot = router.snapshot()
     assert snapshot["agents"] == gemini.to_json()

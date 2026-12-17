@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from cotral_maintenance.errors import ConfigError
 from cotral_maintenance.explorer.agent import cli_statuses
+from cotral_maintenance.explorer.session import max_reach_m
 from cotral_maintenance.explorer.world import SEARCH_M
 from cotral_maintenance.models import Stop
 from cotral_maintenance.pipeline.export import rows as result_rows
@@ -87,7 +88,8 @@ class Service:
             configured=store.saved() is not None, current=AgentSettings(**current.to_json()),
             defaults=AgentSettings(**S.DEFAULT_SETTINGS.to_json()), clis=clis, models=models,
             turns=TurnLimits(min=S.MIN_TURNS, max=S.MAX_TURNS, default=S.DEFAULT_TURNS,
-                             search_limit_m=int(SEARCH_M)),
+                             search_limit_m=int(SEARCH_M),
+                             reach_m={str(n): round(max_reach_m(n)) for n in range(S.MIN_TURNS, S.MAX_TURNS + 1)}),
             live=self.router is not None, running_with_other_settings=others)
 
     def put_settings(self, body: AgentSettings) -> SettingsView:

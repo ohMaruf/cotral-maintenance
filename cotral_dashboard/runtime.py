@@ -6,7 +6,7 @@ from cotral_maintenance.models import Stop
 from cotral_maintenance.pipeline.router import Router
 from cotral_maintenance.pipeline.run import RunRequest, open_run, prepare
 from cotral_maintenance.runstore import RunStoreError
-from cotral_maintenance.settings import Paths, SettingsStore
+from cotral_maintenance.settings import SETTINGS_FILE, Paths, SettingsStore
 from cotral_maintenance.stops import load_stops
 
 from .config import Settings, repo_path
@@ -28,7 +28,7 @@ def open_view_only(settings: Settings, paths: Paths) -> Iterator[Service]:
     root = run_root(settings, paths)
     run = ReadOnlyRunStore(root)
     try:
-        yield Service(run, root.name, load_all_stops(paths), LiveWork(root), None, SettingsStore(paths.settings))
+        yield Service(run, root.name, load_all_stops(paths), LiveWork(root), None, SettingsStore(root / SETTINGS_FILE))
     finally:
         run.close()
 
@@ -38,7 +38,7 @@ def open_with_router(settings: Settings, paths: Paths) -> Iterator[Service]:
     root = run_root(settings, paths)
     if (paths.runs / root.name).resolve() != root:
         raise RunStoreError(f"{root} is not inside the runs directory {paths.runs}")
-    store = SettingsStore(paths.settings)
+    store = SettingsStore(root / SETTINGS_FILE)
     request = RunRequest(run_id=root.name, agents=store.load(), stops=None, phases=("ingest", "explore"))
     opened = open_run(request, paths)
     status = "error"

@@ -5,8 +5,8 @@ import sys
 
 from .errors import ApiError, CotralMaintenanceError
 from .logging_setup import setup_logging
-from .settings import (DEFAULT_RUN, MAX_TURNS, MIN_TURNS, MODELS, Agent, AgentSettings, Paths, SettingsStore,
-                       model_info)
+from .settings import (CLI_DIALECTS, DEFAULT_RUN, MAX_TURNS, MIN_TURNS, MODELS, AgentSettings, Paths, SettingsStore,
+                       model_info, recommended)
 from .stops import is_cotral_stop, load_stops, sample_order, select_stops
 
 logger = logging.getLogger(__name__)
@@ -49,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--include-shared", action="store_true",
                      help="also stops without an 'f<digits>' id (shared with other operators, depots, legacy)")
     models = [m.id for m in MODELS]
+    run.add_argument("--cli", choices=CLI_DIALECTS, default=None,
+                     help="the AI service for exploring and scoring: claude-code, codex or agy (default: the last "
+                          "used, or the service of the model named)")
     run.add_argument("--explorer", choices=models, default=None, metavar="MODEL",
                      help=f"the model that explores, confirms and scans: {', '.join(models)} (default: the last used)")
     run.add_argument("--scorer", choices=models, default=None, metavar="MODEL",
@@ -92,11 +95,16 @@ def select(args: argparse.Namespace, paths: Paths):
 
 def agent_settings(args: argparse.Namespace, store: SettingsStore) -> AgentSettings:
     last = store.load()
+    named = args.explorer or args.scorer
+    cli = args.cli or (model_info(named).cli if named else last.cli)
 
-    def pick(model: str | None, previous: Agent) -> Agent:
-        return previous if model is None else Agent(model_info(model).cli, model)
+    def pick(model: str | None, previous: str, role: str) -> str:
+        if model is not None:
+            return model
+        return previous if model_info(previous).cli == cli else recommended(role, cli).id
 
-    return AgentSettings(pick(args.explorer, last.explorer), pick(args.scorer, last.scorer),
+    return AgentSettings(cli, pick(args.explorer, last.explorer_model, "explorer"),
+                         pick(args.scorer, last.scorer_model, "scorer"),
                          last.max_turns if args.max_turns is None else args.max_turns).validated()
 
 
@@ -159,10 +167,10 @@ def cmd_run(args, paths: Paths) -> int:
     unknown = set(phases) - {"ingest", "explore", "score"}
     if unknown:
         raise ValueError(f"unknown phases: {', '.join(sorted(unknown))}")
-    store = SettingsStore(paths.settings)
+    store = SettingsStore(paths.settings_file(args.run_id))
     agents = store.save(agent_settings(args, store))
-    logger.info("Agents: %s explores in %d turns, %s scores", agents.explorer.model, agents.max_turns,
-                agents.scorer.model)
+    logger.info("Agents: %s explores in %d turns, %s scores, on %s", agents.explorer_model, agents.max_turns,
+                agents.scorer_model, agents.cli)
     req = RunRequest(run_id=args.run_id, agents=agents, stops=select(args, paths), phases=phases, chunk=args.chunk,
                      force=tuple(args.force), allow_new_gtfs=args.allow_new_gtfs, allow_mixed=args.allow_mixed)
     counts = run_pipeline(req, paths)

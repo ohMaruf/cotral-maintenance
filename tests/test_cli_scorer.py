@@ -10,7 +10,7 @@ from cotral_maintenance.explorer.agent import CodexClient
 from cotral_maintenance.pipeline import score as score_module
 from cotral_maintenance.scorer import questions as Q
 from cotral_maintenance.scorer.cli import CliScorer, ScorerError, answer, parse, prompt
-from cotral_maintenance.settings import DEFAULT_SETTINGS, Agent, AgentSettings
+from cotral_maintenance.settings import DEFAULT_SETTINGS, AgentSettings
 
 STOP = Q.questions(lamp=False)
 LAMP = Q.questions(others=False)
@@ -109,7 +109,7 @@ def test_the_codex_scorer_runs_terra_at_low_effort_through_the_explorer_client(m
 
     monkeypatch.setattr(agent.subprocess, "run", run)
     monkeypatch.setattr(score_module, "cli_version", lambda dialect: "codex-cli 0.170.0")
-    codex = AgentSettings(Agent("codex", "gpt-6-luna"), Agent("codex", "gpt-6.1-terra"), 10)
+    codex = AgentSettings("codex", "gpt-6-luna", "gpt-6.1-terra", 10)
     scorer = score_module.make_scorer(codex.spec("scorer"))
     assert isinstance(scorer, CliScorer) and isinstance(scorer.client, CodexClient)
     assert scorer.describe()["model"] == "gpt-6.1-terra" and scorer.describe()["effort"] == "low"

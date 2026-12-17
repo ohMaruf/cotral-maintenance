@@ -186,6 +186,13 @@ def _widen(ring: float) -> float:
     return min(ring + max(RING_STEP_M, RING_GROWTH * ring), SEARCH_M)
 
 
+def max_reach_m(turns: int, start_m: float = max(RING_START_M.values())) -> float:
+    ring = start_m
+    for _ in range(min(turns, EXPLORE_IMAGES) // RING_EVERY):
+        ring = _widen(ring)
+    return ring
+
+
 class Session:
     def __init__(self, world: World, run_dir: Path, image_cache: Path, metadata: MetadataCache,
                  fetch_image: FetchImage, confirmer: Confirmer | None = None,

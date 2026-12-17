@@ -4,19 +4,27 @@ from cotral_maintenance.settings import DEFAULT_SETTINGS
 
 from .conftest import wait_for
 
-GEMINI = {"explorer": {"cli": "agy", "model": "gemini-4-hydrogen-low"},
-          "scorer": {"cli": "codex", "model": "gpt-6.1-terra"}, "max_turns": 20}
+GEMINI = {"cli": "agy", "explorer_model": "gemini-4-hydrogen-low", "scorer_model": "gemini-4-neon-low",
+          "max_turns": 20}
 
 
 def test_a_fresh_install_shows_the_defaults_and_the_catalogue(view_client):
     view = view_client.get("/api/settings").json()
     assert view["configured"] is False and view["live"] is False
     assert view["current"] == view["defaults"] == DEFAULT_SETTINGS.to_json()
-    assert view["turns"] == {"min": 5, "max": 30, "default": 10, "search_limit_m": 600}
+    turns = view["turns"]
+    assert {k: turns[k] for k in ("min", "max", "default", "search_limit_m")} == {
+        "min": 5, "max": 30, "default": 10, "search_limit_m": 600}
+    assert list(turns["reach_m"]) == [str(n) for n in range(5, 31)]
+    assert turns["reach_m"]["5"] == 100 and turns["reach_m"]["10"] == 220 and turns["reach_m"]["30"] == 600
+    assert list(turns["reach_m"].values()) == sorted(turns["reach_m"].values())
     assert [c["label"] for c in view["clis"]] == ["Claude, via Claude Code", "ChatGPT, via Codex",
                                                    "Gemini, via Antigravity"]
     recommended = {role: [m["id"] for m in view["models"] if role in m["recommended_for"]]
                    for role in ("explorer", "scorer")}
+    tiers = {m["id"]: m["tier"] for m in view["models"]}
+    assert [i for i, t in tiers.items() if t == "top"] == ["opus", "gpt-6.1-sol", "gemini-4-argon-low"]
+    assert not any(m["recommended_for"] for m in view["models"] if m["tier"] == "top")
     assert recommended == {"explorer": ["haiku", "gpt-6-luna", "gemini-4-hydrogen-low"],
                            "scorer": ["sonnet", "gpt-6.1-terra", "gemini-4-neon-low"]}
 
@@ -30,11 +38,12 @@ def test_put_saves_the_settings_as_the_last_used(view_client, settings_store):
 
 def test_put_refuses_what_the_catalogue_does_not_offer(view_client, settings_store):
     for body, words in (({**GEMINI, "max_turns": 31}, "max_turns"),
-                        ({**GEMINI, "explorer": {"cli": "codex", "model": "haiku"}}, "does not run on codex"),
-                        ({**GEMINI, "scorer": {"cli": "claude-code", "model": "opus"}}, "unknown model")):
+                        ({**GEMINI, "cli": "codex"}, "does not run on codex"),
+                        ({**GEMINI, "scorer_model": "gpt-5"}, "unknown model"),
+                        ({**GEMINI, "scorer_model": "sonnet"}, "scorer: 'sonnet' does not run on agy")):
         response = view_client.put("/api/settings", json=body)
         assert response.status_code == 422 and words in response.json()["detail"]
-    assert view_client.put("/api/settings", json={**GEMINI, "explorer": {"cli": "x", "model": "y"}}).status_code == 422
+    assert view_client.put("/api/settings", json={**GEMINI, "cli": "x"}).status_code == 422
     assert settings_store.saved() is None
 
 

@@ -41,9 +41,8 @@ class Paths:
     def default_run(self) -> Path:
         return self.runs / DEFAULT_RUN
 
-    @property
-    def settings(self) -> Path:
-        return self.runs / SETTINGS_FILE
+    def settings_file(self, run_id: str) -> Path:
+        return self.runs / run_id / SETTINGS_FILE
 
     @property
     def dataset(self) -> "Dataset":
@@ -92,14 +91,19 @@ class Model:
 
 CLIS = (Cli("claude-code", "Claude", "Claude Code"), Cli("codex", "ChatGPT", "Codex"),
         Cli("agy", "Gemini", "Antigravity"))
+LIGHT_NOTE = "Fast, and light on your {name} usage limits"
+STRONG_NOTE = "More careful, slower, uses more of your limits"
+TOP_NOTE = "The most capable, but much heavier on your {name} usage limits: a few stops can use up a session"
 MODELS = (
-    Model("haiku", "claude-code", "Claude Haiku", "light", "Fast, and light on your Claude usage limits"),
-    Model("sonnet", "claude-code", "Claude Sonnet", "strong", "More careful, slower, uses more of your limits"),
-    Model("gpt-6-luna", "codex", "GPT-6 Luna", "light", "Fast, and light on your ChatGPT usage limits"),
-    Model("gpt-6.1-terra", "codex", "GPT-6.1 Terra", "strong", "More careful, slower, uses more of your limits"),
-    Model("gemini-4-hydrogen-low", "agy", "Gemini 4 Hydrogen", "light",
-          "Fast, and light on your Gemini usage limits"),
-    Model("gemini-4-neon-low", "agy", "Gemini 4 Neon", "strong", "More careful, slower, uses more of your limits"),
+    Model("haiku", "claude-code", "Claude Haiku", "light", LIGHT_NOTE.format(name="Claude")),
+    Model("sonnet", "claude-code", "Claude Sonnet", "strong", STRONG_NOTE),
+    Model("opus", "claude-code", "Claude Opus", "top", TOP_NOTE.format(name="Claude")),
+    Model("gpt-6-luna", "codex", "GPT-6 Luna", "light", LIGHT_NOTE.format(name="ChatGPT")),
+    Model("gpt-6.1-terra", "codex", "GPT-6.1 Terra", "strong", STRONG_NOTE),
+    Model("gpt-6.1-sol", "codex", "GPT-6.1 Sol", "top", TOP_NOTE.format(name="ChatGPT")),
+    Model("gemini-4-hydrogen-low", "agy", "Gemini 4 Hydrogen", "light", LIGHT_NOTE.format(name="Gemini")),
+    Model("gemini-4-neon-low", "agy", "Gemini 4 Neon", "strong", STRONG_NOTE),
+    Model("gemini-4-argon-low", "agy", "Gemini 4 Argon", "top", TOP_NOTE.format(name="Gemini")),
 )
 RECOMMENDED_TIER = {"explorer": "light", "scorer": "strong"}
 CLI_DIALECTS = tuple(c.id for c in CLIS)
@@ -117,12 +121,6 @@ def recommended(role: str, cli: str) -> Model:
 
 
 @dataclass(frozen=True)
-class Agent:
-    cli: str
-    model: str
-
-
-@dataclass(frozen=True)
 class ModelSpec:
     role: str
     dialect: str
@@ -134,13 +132,13 @@ class ModelSpec:
 
 @dataclass(frozen=True)
 class AgentSettings:
-    explorer: Agent
-    scorer: Agent
+    cli: str
+    explorer_model: str
+    scorer_model: str
     max_turns: int
 
     def spec(self, role: str) -> ModelSpec:
-        agent = getattr(self, role)
-        return ModelSpec(role, agent.cli, agent.model)
+        return ModelSpec(role, self.cli, getattr(self, f"{role}_model"))
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -148,19 +146,27 @@ class AgentSettings:
     @classmethod
     def from_json(cls, data: dict) -> "AgentSettings":
         try:
-            settings = cls(Agent(**data["explorer"]), Agent(**data["scorer"]), data["max_turns"])
+            if "explorer" in data:
+                cli = data["explorer"]["cli"]
+                scorer = data["scorer"]
+                if scorer["cli"] != cli and cli in CLI_DIALECTS:
+                    scorer = {"model": recommended("scorer", cli).id}
+                settings = cls(cli, data["explorer"]["model"], scorer["model"], data["max_turns"])
+            else:
+                settings = cls(data["cli"], data["explorer_model"], data["scorer_model"], data["max_turns"])
         except (KeyError, TypeError) as error:
-            raise ConfigError(f"agent settings need explorer and scorer {{cli, model}} and max_turns: {error}") from None
+            raise ConfigError(f"agent settings need cli, explorer_model, scorer_model and max_turns: {error}") \
+                from None
         return settings.validated()
 
     def validated(self) -> "AgentSettings":
+        if self.cli not in CLI_DIALECTS:
+            raise ConfigError(f"the CLI must be one of {', '.join(CLI_DIALECTS)}, got {self.cli!r}")
         for role in ROLES:
-            agent = getattr(self, role)
-            if agent.cli not in CLI_DIALECTS:
-                raise ConfigError(f"{role}: the CLI must be one of {', '.join(CLI_DIALECTS)}, got {agent.cli!r}")
-            if model_info(agent.model).cli != agent.cli:
-                models = ", ".join(m.id for m in MODELS if m.cli == agent.cli)
-                raise ConfigError(f"{role}: {agent.model!r} does not run on {agent.cli}; its models are {models}")
+            model = getattr(self, f"{role}_model")
+            if model_info(model).cli != self.cli:
+                models = ", ".join(m.id for m in MODELS if m.cli == self.cli)
+                raise ConfigError(f"{role}: {model!r} does not run on {self.cli}; its models are {models}")
         if isinstance(self.max_turns, bool) or not isinstance(self.max_turns, int) \
                 or not MIN_TURNS <= self.max_turns <= MAX_TURNS:
             raise ConfigError(f"max_turns must be a whole number from {MIN_TURNS} to {MAX_TURNS}, "
@@ -168,7 +174,7 @@ class AgentSettings:
         return self
 
 
-DEFAULT_SETTINGS = AgentSettings(Agent("claude-code", "haiku"), Agent("claude-code", "sonnet"), DEFAULT_TURNS)
+DEFAULT_SETTINGS = AgentSettings("claude-code", "haiku", "sonnet", DEFAULT_TURNS)
 
 
 class SettingsStore:

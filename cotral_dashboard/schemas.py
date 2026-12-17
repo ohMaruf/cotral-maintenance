@@ -211,14 +211,10 @@ class StopHit(BaseModel):
     explored: ExploreStatus | None
 
 
-class AgentChoice(BaseModel):
-    cli: CliId
-    model: str
-
-
 class AgentSettings(BaseModel):
-    explorer: AgentChoice
-    scorer: AgentChoice
+    cli: CliId
+    explorer_model: str
+    scorer_model: str
     max_turns: int
 
 
@@ -234,7 +230,7 @@ class ModelOption(BaseModel):
     cli: CliId
     label: str
     description: str
-    tier: Literal["light", "strong"]
+    tier: Literal["light", "strong", "top"]
     recommended_for: list[Role]
 
 
@@ -243,6 +239,7 @@ class TurnLimits(BaseModel):
     max: int
     default: int
     search_limit_m: int
+    reach_m: dict[str, int]
 
 
 class SettingsView(BaseModel):

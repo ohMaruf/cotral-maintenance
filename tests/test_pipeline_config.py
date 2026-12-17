@@ -5,39 +5,62 @@ import pytest
 from cotral_maintenance.caches import BudgetExhausted, MetadataCache, UsageLedger, key_id
 from cotral_maintenance.errors import ConfigError, NoImageryError
 from cotral_maintenance.models import PanoMetadata
-from cotral_maintenance.settings import (CLI_DIALECTS, DEFAULT_SETTINGS, MODELS, ROOT, Agent, AgentSettings,
+from cotral_maintenance.settings import (CLI_DIALECTS, DEFAULT_SETTINGS, MODELS, ROOT, AgentSettings, Paths,
                                          SettingsStore, recommended)
 
 
-def test_the_catalogue_offers_two_tiers_per_cli_and_recommends_them_by_role():
+def test_the_catalogue_offers_three_tiers_per_cli_and_recommends_them_by_role():
     for cli in CLI_DIALECTS:
-        assert sorted(m.tier for m in MODELS if m.cli == cli) == ["light", "strong"]
+        assert sorted(m.tier for m in MODELS if m.cli == cli) == ["light", "strong", "top"]
     assert [recommended("explorer", c).id for c in CLI_DIALECTS] == ["haiku", "gpt-6-luna", "gemini-4-hydrogen-low"]
     assert [recommended("scorer", c).id for c in CLI_DIALECTS] == ["sonnet", "gpt-6.1-terra", "gemini-4-neon-low"]
-    assert DEFAULT_SETTINGS == AgentSettings(Agent("claude-code", "haiku"), Agent("claude-code", "sonnet"), 10)
+    assert [m.id for m in MODELS if m.tier == "top"] == ["opus", "gpt-6.1-sol", "gemini-4-argon-low"]
+    assert DEFAULT_SETTINGS == AgentSettings("claude-code", "haiku", "sonnet", 10)
 
 
 def test_settings_are_validated():
-    mixed = AgentSettings(Agent("agy", "gemini-4-hydrogen-low"), Agent("codex", "gpt-6.1-terra"), 30)
+    mixed = AgentSettings("codex", "gpt-6-luna", "gpt-6.1-sol", 30)
     assert mixed.validated() == mixed and mixed.spec("scorer").describe() == {
-        "role": "scorer", "dialect": "codex", "model": "gpt-6.1-terra", "effort": "low"}
-    for bad, match in ((Agent("llamacpp", "q"), "CLI must be one of"), (Agent("codex", "haiku"), "does not run on"),
-                       (Agent("claude-code", "opus"), "unknown model")):
+        "role": "scorer", "dialect": "codex", "model": "gpt-6.1-sol", "effort": "low"}
+    for bad, match in ((AgentSettings("llamacpp", "q", "q", 10), "CLI must be one of"),
+                       (AgentSettings("codex", "haiku", "gpt-6.1-terra", 10), "does not run on"),
+                       (AgentSettings("codex", "gpt-6-luna", "sonnet", 10), "scorer: 'sonnet' does not run on"),
+                       (AgentSettings("claude-code", "haiku", "gpt-5", 10), "unknown model")):
         with pytest.raises(ConfigError, match=match):
-            AgentSettings(bad, DEFAULT_SETTINGS.scorer, 10).validated()
+            bad.validated()
     for turns in (4, 31, 10.5, True):
         with pytest.raises(ConfigError, match="max_turns"):
-            AgentSettings(DEFAULT_SETTINGS.explorer, DEFAULT_SETTINGS.scorer, turns).validated()
+            AgentSettings("claude-code", "haiku", "sonnet", turns).validated()
 
 
 def test_the_store_remembers_the_last_settings_and_starts_from_the_defaults(tmp_path):
     store = SettingsStore(tmp_path / "runs" / "settings.json")
     assert store.saved() is None and store.load() == DEFAULT_SETTINGS
-    chosen = AgentSettings(Agent("codex", "gpt-6-luna"), Agent("claude-code", "sonnet"), 15)
+    chosen = AgentSettings("codex", "gpt-6-luna", "gpt-6.1-terra", 15)
     store.save(chosen)
     assert SettingsStore(store.path).load() == chosen
-    store.path.write_text('{"explorer": {"cli": "codex"}}')
+    store.path.write_text('{"cli": "codex"}')
     with pytest.raises(ConfigError, match="settings.json"):
+        store.load()
+
+
+def test_the_settings_file_belongs_to_the_run(tmp_path):
+    paths = Paths(tmp_path, tmp_path, tmp_path, tmp_path, tmp_path / "runs")
+    assert paths.settings_file("default") == tmp_path / "runs" / "default" / "settings.json"
+    assert paths.settings_file("other") != paths.settings_file("default")
+
+
+def test_the_old_two_agent_file_is_read(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    store.path.write_text('{"explorer": {"cli": "codex", "model": "gpt-6-luna"}, '
+                          '"scorer": {"cli": "codex", "model": "gpt-6.1-terra"}, "max_turns": 12}')
+    assert store.load() == AgentSettings("codex", "gpt-6-luna", "gpt-6.1-terra", 12)
+    store.path.write_text('{"explorer": {"cli": "codex", "model": "gpt-6-luna"}, '
+                          '"scorer": {"cli": "claude-code", "model": "sonnet"}, "max_turns": 12}')
+    assert store.load() == AgentSettings("codex", "gpt-6-luna", "gpt-6.1-terra", 12)
+    store.path.write_text('{"explorer": {"cli": "nope", "model": "x"}, "scorer": {"cli": "x", "model": "x"}, '
+                          '"max_turns": 12}')
+    with pytest.raises(ConfigError, match="CLI must be one of"):
         store.load()
 
 
@@ -45,14 +68,21 @@ def test_the_cli_flags_change_only_what_they_name(tmp_path):
     from cotral_maintenance.cli import agent_settings, build_parser
 
     store = SettingsStore(tmp_path / "settings.json")
-    store.save(AgentSettings(Agent("codex", "gpt-6-luna"), Agent("codex", "gpt-6.1-terra"), 12))
-    args = build_parser().parse_args(["run", "--resume", "--scorer", "sonnet"])
-    assert args.run_id == "default"
-    assert agent_settings(args, store) == AgentSettings(Agent("codex", "gpt-6-luna"), Agent("claude-code", "sonnet"),
-                                                        12)
-    args = build_parser().parse_args(["run", "--resume", "--max-turns", "99"])
+    store.save(AgentSettings("codex", "gpt-6-luna", "gpt-6.1-terra", 12))
+
+    def parse(*flags):
+        return build_parser().parse_args(["run", "--resume", *flags])
+
+    assert parse().run_id == "default" and agent_settings(parse(), store) == store.load()
+    assert agent_settings(parse("--scorer", "gpt-6.1-sol"), store) == AgentSettings(
+        "codex", "gpt-6-luna", "gpt-6.1-sol", 12)
+    assert agent_settings(parse("--cli", "agy"), store) == AgentSettings(
+        "agy", "gemini-4-hydrogen-low", "gemini-4-neon-low", 12)
+    assert agent_settings(parse("--explorer", "haiku"), store) == AgentSettings("claude-code", "haiku", "sonnet", 12)
+    with pytest.raises(ConfigError, match="does not run on"):
+        agent_settings(parse("--cli", "codex", "--scorer", "sonnet"), store)
     with pytest.raises(ConfigError, match="max_turns"):
-        agent_settings(args, store)
+        agent_settings(parse("--max-turns", "99"), store)
 
 
 def test_ledger_reserves_the_worst_case_and_settles_the_real_cost(tmp_path):

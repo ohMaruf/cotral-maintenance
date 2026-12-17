@@ -31,6 +31,7 @@ import {
   viewToQuery,
 } from '../../core/results-view';
 import { AmenityIcons } from '../../shared/amenity-icons';
+import { ScoreInfo } from '../../shared/score-info';
 import { Stat, StatCards } from '../../shared/stat-cards';
 
 @Component({
@@ -40,6 +41,7 @@ import { Stat, StatCards } from '../../shared/stat-cards';
     RouterLink,
     StatCards,
     AmenityIcons,
+    ScoreInfo,
     LucideArrowDown,
     LucideArrowLeft,
     LucideArrowUp,

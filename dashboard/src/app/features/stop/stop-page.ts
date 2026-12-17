@@ -37,6 +37,7 @@ import { PhotoViewer } from './photo-viewer';
 import { Timeline } from './timeline';
 
 import { AmenityIcons } from '../../shared/amenity-icons';
+import { ScoreInfo } from '../../shared/score-info';
 @Component({
   selector: 'app-stop-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -45,6 +46,7 @@ import { AmenityIcons } from '../../shared/amenity-icons';
     RouterLink,
     StatusBadge,
     AmenityIcons,
+    ScoreInfo,
     PhotoViewer,
     Timeline,
     LucideArrowLeft,
@@ -78,6 +80,10 @@ export class StopPage {
   protected readonly busy = signal(false);
   protected readonly techOpen = signal(false);
   protected readonly copied = signal(false);
+
+  protected grade(points: number | null): number {
+    return points === null ? 0 : Math.round(points / 25);
+  }
 
   protected copy(text: string): void {
     void navigator.clipboard?.writeText(text).then(() => {

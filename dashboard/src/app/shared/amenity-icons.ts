@@ -87,8 +87,7 @@ import { AMENITIES, AmenityState, amenityLabel } from '../core/results-view';
       color: var(--ink-3);
     }
     .present .icon {
-      color: var(--ink-3);
-      opacity: 0.6;
+      color: var(--found);
     }
     .labelled .present .icon {
       color: var(--found);

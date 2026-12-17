@@ -220,7 +220,7 @@
       @if (d.summary?.score; as sc) {
         <section class="score" aria-labelledby="score-title">
           <div class="overall">
-            <h2 id="score-title">Condition of the stop</h2>
+            <h2 id="score-title">Condition of the stop <app-score-info /></h2>
             <p class="big" [attr.data-level]="tone(sc.level)">
               <span class="points">{{ sc.condition }}</span>
               <span class="of">out of 100</span>
@@ -235,11 +235,15 @@
             @for (e of sc.elements; track e.key) {
               <li [attr.data-level]="e.absent ? 'bad' : tone(e.level ?? '')">
                 <span class="name">{{ e.label }}</span>
-                <span class="meter" aria-hidden="true">
-                  <span [style.width.%]="e.points ?? 0"></span>
+                <span class="pips" aria-hidden="true">
+                  @for (p of [1, 2, 3, 4]; track p) {
+                    <span [class.on]="grade(e.points) >= p"></span>
+                  }
                 </span>
                 <span class="word">{{ phrase(e) }}</span>
-                <span class="num mono muted">{{ e.points === null ? '' : e.points }}</span>
+                <span class="num mono muted">{{
+                  e.points === null ? '' : grade(e.points) + ' / 4'
+                }}</span>
               </li>
             }
           </ul>

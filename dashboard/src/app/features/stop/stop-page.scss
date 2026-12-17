@@ -290,7 +290,7 @@ h3 {
   li {
     --level: var(--ink-2);
     display: grid;
-    grid-template-columns: 130px minmax(0, 1fr) 76px 28px;
+    grid-template-columns: 130px auto 1fr 44px;
     align-items: center;
     gap: 12px;
 
@@ -307,17 +307,19 @@ h3 {
     }
   }
 
-  .meter {
-    height: 8px;
-    border-radius: 4px;
-    background: var(--surface-3);
-    overflow: hidden;
+  .pips {
+    display: inline-flex;
+    gap: 4px;
 
     span {
-      display: block;
+      width: 26px;
       height: 8px;
       border-radius: 4px;
-      background: var(--level);
+      background: var(--surface-3);
+
+      &.on {
+        background: var(--level);
+      }
     }
   }
 
@@ -512,7 +514,7 @@ h3 {
   }
 
   .elements li {
-    grid-template-columns: 100px minmax(0, 1fr) 70px 24px;
+    grid-template-columns: 100px auto 1fr 40px;
   }
 }
 

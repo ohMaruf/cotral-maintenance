@@ -101,8 +101,8 @@ describe('StopPage', () => {
     expect(captions).toEqual([
       'The stop',
       'The stop',
-      'The sky above the stop, facing east',
-      'The sky above the stop',
+      'Along the road, facing east',
+      'Along the road',
     ]);
     (tiles[0] as HTMLButtonElement).click();
     fixture.detectChanges();

@@ -111,5 +111,5 @@ export function proofCaption(sky: boolean, heading: number | null): string {
     heading === null
       ? ''
       : `, facing ${COMPASS[Math.round((((heading % 360) + 360) % 360) / 45) % 8]}`;
-  return sky ? `The sky above the stop${facing}` : `The stop${facing}`;
+  return sky ? `Along the road${facing}` : `The stop${facing}`;
 }

@@ -116,9 +116,13 @@ describe('StopPage', () => {
     expect(text).toContain('from the timetable position');
     expect(text).toContain('NF 3297');
     expect(text).toContain('July 2025');
-    expect(el().querySelector('app-amenity-icons .amenity.missing')?.textContent).toContain(
-      'Shelter',
-    );
+    const missing = el().querySelector('app-condition-card li[data-state="missing"]');
+    expect(missing?.textContent).toContain('Shelter');
+    expect(missing?.textContent).toContain('Missing');
+    const lamp = el().querySelectorAll('app-condition-card li')[2];
+    expect(lamp.textContent).toContain('Street lamp');
+    expect(lamp.textContent).toContain('4 / 4');
+    expect(text).toContain('Average of 3 parts');
     expect(text).toContain('Poor');
     const links = Array.from(el().querySelectorAll<HTMLAnchorElement>('.links a'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual([

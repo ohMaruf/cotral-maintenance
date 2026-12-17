@@ -214,125 +214,6 @@ h3 {
   }
 }
 
-.score {
-  display: grid;
-  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-  gap: 24px 48px;
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.overall {
-  .big {
-    --level: var(--ink-2);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: 8px;
-    margin-top: 8px;
-
-    &[data-level='bad'] {
-      --level: var(--error);
-    }
-
-    &[data-level='mid'] {
-      --level: var(--notfound);
-    }
-
-    &[data-level='good'] {
-      --level: var(--found);
-    }
-  }
-
-  .points {
-    font-size: 52px;
-    line-height: 1;
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-
-  .of {
-    color: var(--ink-3);
-  }
-
-  .level {
-    flex-basis: 100%;
-    margin-top: 4px;
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--level);
-  }
-
-  .at-stop {
-    display: block;
-    margin-top: 14px;
-  }
-
-  .review {
-    margin-top: 12px;
-    color: var(--ink-2);
-  }
-
-  .review {
-    padding-left: 10px;
-    border-left: 3px solid var(--notfound);
-  }
-}
-
-.elements {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  align-self: center;
-
-  li {
-    --level: var(--ink-2);
-    display: grid;
-    grid-template-columns: 130px auto 1fr 44px;
-    align-items: center;
-    gap: 12px;
-
-    &[data-level='bad'] {
-      --level: var(--error);
-    }
-
-    &[data-level='mid'] {
-      --level: var(--notfound);
-    }
-
-    &[data-level='good'] {
-      --level: var(--found);
-    }
-  }
-
-  .pips {
-    display: inline-flex;
-    gap: 4px;
-
-    span {
-      width: 26px;
-      height: 8px;
-      border-radius: 4px;
-      background: var(--surface-3);
-
-      &.on {
-        background: var(--level);
-      }
-    }
-  }
-
-  .word {
-    font-weight: 600;
-    color: var(--level);
-  }
-
-  .num {
-    text-align: right;
-  }
-}
-
 .how {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -508,24 +389,13 @@ h3 {
   }
 }
 
-@media (max-width: 860px) {
-  .score {
-    grid-template-columns: 1fr;
-  }
-
-  .elements li {
-    grid-template-columns: 100px auto 1fr 40px;
-  }
-}
-
 @media (max-width: 560px) {
   .content {
     padding: 16px 12px 40px;
     gap: 24px;
   }
 
-  .outcome,
-  .score {
+  .outcome {
     padding: 16px;
   }
 

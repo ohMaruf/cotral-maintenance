@@ -1,0 +1,55 @@
+<section class="card" aria-labelledby="condition-title">
+  <div class="overall" [attr.data-tone]="tone()">
+    <h2 id="condition-title">Condition of the stop <app-score-info /></h2>
+    <p class="figure">
+      <span class="points">{{ score().condition }}</span>
+      <span class="of">out of 100</span>
+    </p>
+    <p class="level">{{ score().level }}</p>
+    <p class="basis">{{ basis() }}</p>
+    @if (score().needs_review) {
+      <p class="review" role="note">Check this one by hand: {{ score().review_reason }}</p>
+    }
+  </div>
+
+  <ul class="parts">
+    @for (p of parts(); track p.key) {
+      <li [attr.data-state]="p.state" [attr.data-tone]="p.tone">
+        <span class="icon" aria-hidden="true">
+          @switch (p.key) {
+            @case ('shelter') {
+              <svg lucideUmbrella size="18"></svg>
+            }
+            @case ('seating') {
+              <svg lucideArmchair size="18"></svg>
+            }
+            @case ('waiting_area') {
+              <svg lucideGrid2x2 size="18"></svg>
+            }
+            @case ('accessibility') {
+              <svg lucideAccessibility size="18"></svg>
+            }
+            @case ('lamp') {
+              <svg lucideLampFloor size="18"></svg>
+            }
+          }
+        </span>
+        <span class="text">
+          <span class="name">{{ p.label }}</span>
+          <span class="word">{{ p.word }}</span>
+        </span>
+        <span class="pips" aria-hidden="true">
+          @for (n of [1, 2, 3, 4]; track n) {
+            <span [class.on]="p.grade >= n"></span>
+          }
+        </span>
+        <span class="grade">
+          @if (p.state !== 'unrated') {
+            <span aria-hidden="true">{{ p.grade }} / 4</span>
+            <span class="sr-only">, {{ p.grade }} out of 4</span>
+          }
+        </span>
+      </li>
+    }
+  </ul>
+</section>

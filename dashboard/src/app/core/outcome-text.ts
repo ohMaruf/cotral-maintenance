@@ -1,5 +1,3 @@
-import { ElementScore } from './api.types';
-
 export type OutcomeTone = 'found' | 'not_found' | 'no_imagery' | 'error' | 'pending';
 
 export interface OutcomeWords {
@@ -62,11 +60,6 @@ export function outcomeWords(
         because: live ? 'Photos and steps appear below as the AI works.' : null,
       };
   }
-}
-
-export function elementPhrase(e: ElementScore): string {
-  if (e.absent) return 'Missing';
-  return e.level ?? 'Not rated';
 }
 
 export function levelTone(level: string): 'bad' | 'mid' | 'good' {

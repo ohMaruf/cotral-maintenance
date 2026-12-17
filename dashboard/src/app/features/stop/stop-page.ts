@@ -19,25 +19,17 @@ import {
   LucideRotateCw,
 } from '@lucide/angular';
 import { ApiService, errorMessage } from '../../core/api.service';
-import { ElementScore, Photo, StopDetail } from '../../core/api.types';
+import { Photo, StopDetail } from '../../core/api.types';
 import { Clock } from '../../core/clock.service';
 import { DashboardStore } from '../../core/dashboard.store';
 import { elapsed, meters, haversine } from '../../core/format';
-import {
-  elementPhrase,
-  levelTone,
-  monthYear,
-  outcomeWords,
-  proofCaption,
-} from '../../core/outcome-text';
+import { monthYear, outcomeWords, proofCaption } from '../../core/outcome-text';
 import { ToastService } from '../../core/toast.service';
 import { UiService } from '../../core/ui.service';
 import { StatusBadge } from '../../shared/status-badge';
 import { PhotoViewer } from './photo-viewer';
 import { Timeline } from './timeline';
-
-import { AmenityIcons } from '../../shared/amenity-icons';
-import { ScoreInfo } from '../../shared/score-info';
+import { ConditionCard } from './condition-card';
 @Component({
   selector: 'app-stop-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -45,8 +37,7 @@ import { ScoreInfo } from '../../shared/score-info';
     DecimalPipe,
     RouterLink,
     StatusBadge,
-    AmenityIcons,
-    ScoreInfo,
+    ConditionCard,
     PhotoViewer,
     Timeline,
     LucideArrowLeft,
@@ -80,10 +71,6 @@ export class StopPage {
   protected readonly busy = signal(false);
   protected readonly techOpen = signal(false);
   protected readonly copied = signal(false);
-
-  protected grade(points: number | null): number {
-    return points === null ? 0 : Math.round(points / 25);
-  }
 
   protected copy(text: string): void {
     void navigator.clipboard?.writeText(text).then(() => {
@@ -136,8 +123,6 @@ export class StopPage {
   protected readonly scanDate = computed(() =>
     monthYear(this.detail()?.summary?.scan_date ?? null),
   );
-  protected readonly tone = levelTone;
-  protected readonly phrase = (e: ElementScore): string => elementPhrase(e);
 
   constructor() {
     effect(() => {

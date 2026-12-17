@@ -1,5 +1,4 @@
-import { ElementScore } from './api.types';
-import { elementPhrase, levelTone, monthYear, outcomeWords } from './outcome-text';
+import { levelTone, monthYear, outcomeWords } from './outcome-text';
 
 describe('outcomeWords', () => {
   it('says a found stop is found and explains the evidence in words', () => {
@@ -33,23 +32,6 @@ describe('outcomeWords', () => {
 });
 
 describe('score words', () => {
-  const element = (over: Partial<ElementScore>): ElementScore => ({
-    key: 'seating',
-    label: 'Seating',
-    points: 30,
-    level: 'Poor',
-    absent: false,
-    ...over,
-  });
-
-  it('names a missing element', () => {
-    expect(elementPhrase(element({ absent: true, points: null, level: null }))).toBe('Missing');
-  });
-
-  it('uses the level word', () => {
-    expect(elementPhrase(element({}))).toBe('Poor');
-  });
-
   it('groups levels into tones', () => {
     expect([levelTone('Very poor'), levelTone('Fair'), levelTone('Very good')]).toEqual([
       'bad',

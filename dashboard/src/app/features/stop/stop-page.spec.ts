@@ -116,14 +116,14 @@ describe('StopPage', () => {
     expect(text).toContain('from the timetable position');
     expect(text).toContain('NF 3297');
     expect(text).toContain('July 2025');
-    const missing = el().querySelector('app-condition-card li[data-state="missing"]');
+    const missing = el().querySelector('app-condition-card li.missing');
     expect(missing?.textContent).toContain('Shelter');
     expect(missing?.textContent).toContain('Missing');
     const lamp = el().querySelectorAll('app-condition-card li')[2];
     expect(lamp.textContent).toContain('Street lamp');
     expect(lamp.textContent).toContain('Present');
     expect(lamp.textContent).not.toContain('/ 4');
-    expect(text).toContain('Average of 3 parts');
+    expect(text).toContain('Each part is worth 33 points');
     expect(text).toContain('Poor');
     const links = Array.from(el().querySelectorAll<HTMLAnchorElement>('.links a'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual([

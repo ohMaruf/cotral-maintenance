@@ -6,52 +6,30 @@
       <span class="of">out of 100</span>
     </p>
     <p class="level">{{ score().level }}</p>
-    <p class="basis">{{ basis() }}</p>
+  </div>
+
+  <div class="breakdown">
+    <p class="scale" aria-hidden="true">
+      <span>0</span>
+      <span>Each part is worth {{ worth() }} points</span>
+      <span>100</span>
+    </p>
+    <ul class="parts" [style.--count]="parts().length">
+      @for (p of parts(); track p.key) {
+        <li [attr.data-tone]="p.tone" [class.missing]="p.missing">
+          <span class="slot" aria-hidden="true">
+            <span class="fill" [style.transform]="'scaleX(' + p.fill + ')'"></span>
+          </span>
+          <span class="name">{{ p.label }}</span>
+          <span class="word">{{ p.word }}</span>
+        </li>
+      }
+    </ul>
+    @if (unrated(); as note) {
+      <p class="note">{{ note }}</p>
+    }
     @if (score().needs_review) {
       <p class="review" role="note">Check this one by hand: {{ score().review_reason }}</p>
     }
   </div>
-
-  <ul class="parts">
-    @for (p of parts(); track p.key) {
-      <li [attr.data-state]="p.state" [attr.data-tone]="p.tone">
-        <span class="icon" aria-hidden="true">
-          @switch (p.key) {
-            @case ('shelter') {
-              <svg lucideUmbrella size="18"></svg>
-            }
-            @case ('seating') {
-              <svg lucideArmchair size="18"></svg>
-            }
-            @case ('waiting_area') {
-              <svg lucideGrid2x2 size="18"></svg>
-            }
-            @case ('accessibility') {
-              <svg lucideAccessibility size="18"></svg>
-            }
-            @case ('lamp') {
-              <svg lucideLampFloor size="18"></svg>
-            }
-          }
-        </span>
-        <span class="text">
-          <span class="name">{{ p.label }}</span>
-          <span class="word">{{ p.word }}</span>
-        </span>
-        @if (!p.binary) {
-          <span class="pips" aria-hidden="true">
-            @for (n of [1, 2, 3, 4]; track n) {
-              <span [class.on]="p.grade >= n"></span>
-            }
-          </span>
-          <span class="grade">
-            @if (p.state !== 'unrated') {
-              <span aria-hidden="true">{{ p.grade }} / 4</span>
-              <span class="sr-only">, {{ p.grade }} out of 4</span>
-            }
-          </span>
-        }
-      </li>
-    }
-  </ul>
 </section>

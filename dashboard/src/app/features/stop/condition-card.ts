@@ -1,25 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import {
-  LucideAccessibility,
-  LucideArmchair,
-  LucideGrid2x2,
-  LucideLampFloor,
-  LucideUmbrella,
-} from '@lucide/angular';
 import { StopScore } from '../../core/api.types';
 import { levelTone } from '../../core/outcome-text';
 import { ScoreInfo } from '../../shared/score-info';
 
-type PartState = 'rated' | 'missing' | 'unrated' | 'present';
-
 interface Part {
   key: string;
   label: string;
-  state: PartState;
-  grade: number;
-  binary?: boolean;
+  missing: boolean;
+  fill: number;
   word: string;
-  tone: 'bad' | 'mid' | 'good' | 'none';
+  tone: 'bad' | 'mid' | 'good';
 }
 
 const LAMP = 'Street lamp';
@@ -27,14 +17,7 @@ const LAMP = 'Street lamp';
 @Component({
   selector: 'app-condition-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    ScoreInfo,
-    LucideAccessibility,
-    LucideArmchair,
-    LucideGrid2x2,
-    LucideLampFloor,
-    LucideUmbrella,
-  ],
+  imports: [ScoreInfo],
   templateUrl: './condition-card.html',
   styleUrl: './condition-card.scss',
 })
@@ -45,54 +28,42 @@ export class ConditionCard {
 
   protected readonly parts = computed<Part[]>(() => {
     const s = this.score();
-    const rows: Part[] = s.elements.map((e) => {
-      if (e.absent)
-        return {
+    const parts: Part[] = [];
+    for (const e of s.elements) {
+      if (e.absent) parts.push(missingPart(e.key, e.label));
+      else if (e.points !== null && e.level !== null) {
+        const grade = Math.round(e.points / 25);
+        parts.push({
           key: e.key,
           label: e.label,
-          state: 'missing',
-          grade: 0,
-          word: 'Missing',
-          tone: 'bad',
-        };
-      if (e.points === null || e.level === null)
-        return {
-          key: e.key,
-          label: e.label,
-          state: 'unrated',
-          grade: 0,
-          word: 'Not rated',
-          tone: 'none',
-        };
-      return {
-        key: e.key,
-        label: e.label,
-        state: 'rated',
-        grade: Math.round(e.points / 25),
-        word: e.level,
-        tone: levelTone(e.level),
-      };
-    });
-    const lampMissing = s.missing.includes(LAMP);
-    rows.push({
-      key: 'lamp',
-      label: LAMP,
-      state: lampMissing ? 'missing' : 'present',
-      grade: 0,
-      word: lampMissing ? 'Missing' : 'Present',
-      tone: lampMissing ? 'bad' : 'good',
-      binary: true,
-    });
-    return rows;
+          missing: false,
+          fill: e.points / 100,
+          word: `${e.level} · ${grade} of 4`,
+          tone: levelTone(e.level),
+        });
+      }
+    }
+    parts.push(
+      s.missing.includes(LAMP)
+        ? missingPart('lamp', LAMP)
+        : { key: 'lamp', label: LAMP, missing: false, fill: 1, word: 'Present', tone: 'good' },
+    );
+    return parts;
   });
 
-  protected readonly basis = computed(() => {
-    const parts = this.parts();
-    const unrated = parts.filter((p) => p.state === 'unrated');
-    const counted = parts.length - unrated.length;
-    const base = `Average of ${counted} parts`;
-    if (unrated.length === 0) return base;
-    const names = unrated.map((p) => p.label.toLowerCase()).join(' and ');
-    return `${base}, ${names} not rated`;
+  protected readonly worth = computed(() => Math.round(100 / this.parts().length));
+
+  protected readonly unrated = computed(() => {
+    const names = this.score()
+      .elements.filter((e) => !e.absent && (e.points === null || e.level === null))
+      .map((e) => e.label);
+    if (names.length === 0) return null;
+    return names.length === 1
+      ? `${names[0]} was not rated, so it does not count.`
+      : `${names.join(' and ')} were not rated, so they do not count.`;
   });
+}
+
+function missingPart(key: string, label: string): Part {
+  return { key, label, missing: true, fill: 0, word: 'Missing', tone: 'bad' };
 }

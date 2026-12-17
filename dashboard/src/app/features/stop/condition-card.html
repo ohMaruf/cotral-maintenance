@@ -38,17 +38,19 @@
           <span class="name">{{ p.label }}</span>
           <span class="word">{{ p.word }}</span>
         </span>
-        <span class="pips" aria-hidden="true">
-          @for (n of [1, 2, 3, 4]; track n) {
-            <span [class.on]="p.grade >= n"></span>
-          }
-        </span>
-        <span class="grade">
-          @if (p.state !== 'unrated') {
-            <span aria-hidden="true">{{ p.grade }} / 4</span>
-            <span class="sr-only">, {{ p.grade }} out of 4</span>
-          }
-        </span>
+        @if (!p.binary) {
+          <span class="pips" aria-hidden="true">
+            @for (n of [1, 2, 3, 4]; track n) {
+              <span [class.on]="p.grade >= n"></span>
+            }
+          </span>
+          <span class="grade">
+            @if (p.state !== 'unrated') {
+              <span aria-hidden="true">{{ p.grade }} / 4</span>
+              <span class="sr-only">, {{ p.grade }} out of 4</span>
+            }
+          </span>
+        }
       </li>
     }
   </ul>

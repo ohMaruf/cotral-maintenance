@@ -10,13 +10,14 @@ import { StopScore } from '../../core/api.types';
 import { levelTone } from '../../core/outcome-text';
 import { ScoreInfo } from '../../shared/score-info';
 
-type PartState = 'rated' | 'missing' | 'unrated';
+type PartState = 'rated' | 'missing' | 'unrated' | 'present';
 
 interface Part {
   key: string;
   label: string;
   state: PartState;
   grade: number;
+  binary?: boolean;
   word: string;
   tone: 'bad' | 'mid' | 'good' | 'none';
 }
@@ -76,10 +77,11 @@ export class ConditionCard {
     rows.push({
       key: 'lamp',
       label: LAMP,
-      state: lampMissing ? 'missing' : 'rated',
-      grade: lampMissing ? 0 : 4,
+      state: lampMissing ? 'missing' : 'present',
+      grade: 0,
       word: lampMissing ? 'Missing' : 'Present',
       tone: lampMissing ? 'bad' : 'good',
+      binary: true,
     });
     return rows;
   });

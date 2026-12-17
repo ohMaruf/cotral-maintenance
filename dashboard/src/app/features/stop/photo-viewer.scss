@@ -57,6 +57,7 @@ header {
 }
 
 .scroller {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -67,6 +68,23 @@ header {
     margin: auto;
     max-width: none;
     max-height: none;
+    transition: opacity 150ms ease;
+
+    &.loading {
+      opacity: 0.35;
+    }
+  }
+
+  .status {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 0;
+    pointer-events: none;
+    color: #fff;
   }
 }
 

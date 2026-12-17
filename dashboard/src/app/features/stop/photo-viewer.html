@@ -66,8 +66,18 @@
         <img
           [src]="p.url"
           [alt]="'Photo ' + p.index + (p.toward ? ', toward ' + p.toward : '')"
-          (load)="center($event)"
+          [class.loading]="loading()"
+          (load)="shown($event, p.url)"
+          (error)="missing(p.url)"
         />
+        @if (loading()) {
+          <p class="status" role="status">
+            <svg lucideLoaderCircle size="18" class="spin" aria-hidden="true"></svg>
+            Loading the photo
+          </p>
+        } @else if (broken()) {
+          <p class="status" role="alert">This photo could not be loaded.</p>
+        }
       </div>
       <button
         type="button"

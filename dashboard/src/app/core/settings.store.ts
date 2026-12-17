@@ -31,6 +31,7 @@ export class SettingsStore {
   load(): void {
     if (this.loading) return;
     this.loading = true;
+    if (this.view() === null) this.failed.set(false);
     this.api.settings().subscribe({
       next: (view) => {
         this.view.set(view);

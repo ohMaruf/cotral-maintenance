@@ -6,7 +6,7 @@ import {
   inject,
   viewChild,
 } from '@angular/core';
-import { LucideX } from '@lucide/angular';
+import { LucideLoaderCircle, LucideX } from '@lucide/angular';
 import { SettingsStore } from '../../core/settings.store';
 import { UiService } from '../../core/ui.service';
 import { SettingsForm } from './settings-form';
@@ -14,7 +14,7 @@ import { SettingsForm } from './settings-form';
 @Component({
   selector: 'app-settings-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SettingsForm, LucideX],
+  imports: [SettingsForm, LucideLoaderCircle, LucideX],
   template: `
     <dialog
       #dialog
@@ -33,12 +33,24 @@ import { SettingsForm } from './settings-form';
           <svg lucideX size="16" aria-hidden="true"></svg>
         </button>
       </div>
-      @if (ui.settingsOpen() && settings.view(); as view) {
-        <app-settings-form
-          [view]="view"
-          (saved)="ui.settingsOpen.set(false)"
-          (cancelled)="ui.settingsOpen.set(false)"
-        />
+      @if (ui.settingsOpen()) {
+        @if (settings.view(); as view) {
+          <app-settings-form
+            [view]="view"
+            (saved)="ui.settingsOpen.set(false)"
+            (cancelled)="ui.settingsOpen.set(false)"
+          />
+        } @else if (settings.failed()) {
+          <div class="wait" role="alert">
+            <p>Your settings could not be loaded.</p>
+            <button type="button" class="btn" (click)="settings.load()">Try again</button>
+          </div>
+        } @else {
+          <p class="wait" role="status">
+            <svg lucideLoaderCircle size="16" class="spin" aria-hidden="true"></svg>
+            Loading your settings
+          </p>
+        }
       }
     </dialog>
   `,
@@ -73,6 +85,14 @@ import { SettingsForm } from './settings-form';
     }
     h1 {
       font-size: 22px;
+    }
+    .wait {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 160px;
+      margin: 0;
+      color: var(--ink-2);
     }
   `,
 })

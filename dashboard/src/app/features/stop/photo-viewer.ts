@@ -9,16 +9,22 @@ import {
   inject,
   input,
   model,
+  signal,
   output,
 } from '@angular/core';
 import { DOCUMENT, DecimalPipe } from '@angular/common';
-import { LucideChevronLeft, LucideChevronRight, LucideX } from '@lucide/angular';
+import {
+  LucideChevronLeft,
+  LucideChevronRight,
+  LucideLoaderCircle,
+  LucideX,
+} from '@lucide/angular';
 import { Photo } from '../../core/api.types';
 
 @Component({
   selector: 'app-photo-viewer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, LucideChevronLeft, LucideChevronRight, LucideX],
+  imports: [DecimalPipe, LucideChevronLeft, LucideChevronRight, LucideLoaderCircle, LucideX],
   templateUrl: './photo-viewer.html',
   styleUrl: './photo-viewer.scss',
 })
@@ -37,6 +43,26 @@ export class PhotoViewer {
   protected readonly hasNext = computed(
     () => this.position() >= 0 && this.position() < this.photos().length - 1,
   );
+
+  private readonly loaded = signal<string | null>(null);
+  private readonly failed = signal<string | null>(null);
+  protected readonly loading = computed(() => {
+    const url = this.photo()?.url;
+    return url !== undefined && this.loaded() !== url && this.failed() !== url;
+  });
+  protected readonly broken = computed(() => {
+    const url = this.photo()?.url;
+    return url !== undefined && this.failed() === url;
+  });
+
+  protected shown(event: Event, url: string): void {
+    this.loaded.set(url);
+    this.center(event);
+  }
+
+  protected missing(url: string): void {
+    this.failed.set(url);
+  }
 
   constructor() {
     const document = inject(DOCUMENT);

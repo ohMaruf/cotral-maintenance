@@ -5,7 +5,8 @@ import sys
 
 from .errors import ApiError, CotralMaintenanceError
 from .logging_setup import setup_logging
-from .settings import DEFAULT_PROFILE, Paths, load_profile
+from .settings import (DEFAULT_RUN, MAX_TURNS, MIN_TURNS, MODELS, Agent, AgentSettings, Paths, SettingsStore,
+                       model_info)
 from .stops import is_cotral_stop, load_stops, sample_order, select_stops
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,8 @@ def build_parser() -> argparse.ArgumentParser:
                           "copies (for a new dataset: then update the manifest's sha256)")
 
     run = sub.add_parser("run", help="run the pipeline on a run directory (created if new)")
-    run.add_argument("run_id", help="the run's name: its directory under the runs directory")
+    run.add_argument("run_id", nargs="?", default=DEFAULT_RUN,
+                     help=f"the run's name: its directory under the runs directory (default {DEFAULT_RUN})")
     selection = run.add_mutually_exclusive_group(required=True)
     selection.add_argument("--limit", type=int, metavar="N",
                            help="the first N stops of the seeded sample (raising N later extends the same sample)")
@@ -46,7 +48,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--seed", type=int, default=0, help="seed of the sample order (default 0)")
     run.add_argument("--include-shared", action="store_true",
                      help="also stops without an 'f<digits>' id (shared with other operators, depots, legacy)")
-    run.add_argument("--profile", default=None, help=f"model profile (default: $COTRAL_PROFILE or {DEFAULT_PROFILE})")
+    models = [m.id for m in MODELS]
+    run.add_argument("--explorer", choices=models, default=None, metavar="MODEL",
+                     help=f"the model that explores, confirms and scans: {', '.join(models)} (default: the last used)")
+    run.add_argument("--scorer", choices=models, default=None, metavar="MODEL",
+                     help="the model that scores (default: the last used)")
     run.add_argument("--phases", default="ingest,explore,score",
                      help="comma-separated subset of ingest,explore,score (default: all)")
     run.add_argument("--chunk", type=_positive, default=50, help="stops explored before scoring them (default 50)")
@@ -54,7 +60,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="redo this phase (and the later ones) for the selected stops")
     run.add_argument("--allow-new-gtfs", action="store_true", help="accept a GTFS feed that changed since the run began")
     run.add_argument("--max-turns", type=int, default=None, metavar="N",
-                     help="end each stop's search after N explorer turns (default 10)")
+                     help=f"end each stop's search after N explorer turns, {MIN_TURNS}-{MAX_TURNS} (default: the "
+                          f"last used)")
     run.add_argument("--allow-mixed", action="store_true",
                      help="add scores of this code's version to a run scored by another (ingest and explore "
                           "always mix)")
@@ -63,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     for name, text in (("status", "what a run has done"), ("export", "rewrite results.csv")):
         p = sub.add_parser(name, help=text)
-        p.add_argument("run_id")
+        p.add_argument("run_id", nargs="?", default=DEFAULT_RUN)
 
     merge = sub.add_parser("merge", help="a new run from several: per stop, a found row wins, then the later run")
     merge.add_argument("run_id", help="the new run")
@@ -81,6 +88,16 @@ def select(args: argparse.Namespace, paths: Paths):
     in_scope = stops if args.include_shared else [s for s in stops if is_cotral_stop(s)]
     ordered = sample_order(in_scope, args.seed)
     return ordered if args.all else ordered[: args.limit]
+
+
+def agent_settings(args: argparse.Namespace, store: SettingsStore) -> AgentSettings:
+    last = store.load()
+
+    def pick(model: str | None, previous: Agent) -> Agent:
+        return previous if model is None else Agent(model_info(model).cli, model)
+
+    return AgentSettings(pick(args.explorer, last.explorer), pick(args.scorer, last.scorer),
+                         last.max_turns if args.max_turns is None else args.max_turns).validated()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,9 +159,12 @@ def cmd_run(args, paths: Paths) -> int:
     unknown = set(phases) - {"ingest", "explore", "score"}
     if unknown:
         raise ValueError(f"unknown phases: {', '.join(sorted(unknown))}")
-    req = RunRequest(run_id=args.run_id, profile=load_profile(paths, args.profile), stops=select(args, paths),
-                     phases=phases, chunk=args.chunk, force=tuple(args.force),
-                     allow_new_gtfs=args.allow_new_gtfs, allow_mixed=args.allow_mixed, max_turns=args.max_turns)
+    store = SettingsStore(paths.settings)
+    agents = store.save(agent_settings(args, store))
+    logger.info("Agents: %s explores in %d turns, %s scores", agents.explorer.model, agents.max_turns,
+                agents.scorer.model)
+    req = RunRequest(run_id=args.run_id, agents=agents, stops=select(args, paths), phases=phases, chunk=args.chunk,
+                     force=tuple(args.force), allow_new_gtfs=args.allow_new_gtfs, allow_mixed=args.allow_mixed)
     counts = run_pipeline(req, paths)
     print(json.dumps(counts, indent=1))
     return EXIT_OK

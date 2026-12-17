@@ -1,19 +1,26 @@
 import gzip
 import json
+import threading
+import time
 from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
+from cotral_maintenance.errors import ConfigError
+from cotral_maintenance.explorer.agent import cli_statuses
+from cotral_maintenance.explorer.world import SEARCH_M
 from cotral_maintenance.models import Stop
 from cotral_maintenance.pipeline.export import rows as result_rows
 from cotral_maintenance.pipeline.export_xlsx import workbook_bytes
+from cotral_maintenance.provenance import utc_now
 from cotral_maintenance.runstore import RunStore
+from cotral_maintenance import settings as S
 
 from . import explorations as stored
 from .live import LiveSnapshot, LiveWork, live_url
 from .schemas import (
-    AddReport, Capture, Counts, ExplorationSummary, Photo, QueueItem, RouterState, RunningStop, StartPosition,
-    StopDetail, StopHit,
+    AddReport, AgentSettings, Capture, CliOption, CliStatus, Counts, ExplorationSummary, ModelOption, Photo,
+    QueueItem, RouterState, RunningStop, SettingsView, StartPosition, StopDetail, StopHit, TurnLimits,
 )
 from .transcript import events_of, parse_lines, turn_count
 
@@ -22,6 +29,7 @@ if TYPE_CHECKING:
 
 Record = dict[str, Any]
 SEARCH_LIMIT = 30
+CLI_STATUS_TTL_S = 30.0
 QUEUE_STATES = ("queued", "running", "failed", "cancelled")
 
 
@@ -30,6 +38,10 @@ class ViewOnly(Exception):
 
 
 class UnknownStop(Exception):
+    pass
+
+
+class InvalidSettings(Exception):
     pass
 
 
@@ -43,13 +55,62 @@ class Collected:
 
 class Service:
     def __init__(self, run: RunStore, run_name: str, all_stops: dict[str, Stop], live: LiveWork,
-                 router: "Router | None" = None, profile: str | None = None) -> None:
+                 router: "Router | None" = None, settings: S.SettingsStore | None = None) -> None:
         self.run = run
         self.run_name = run_name
         self.all_stops = all_stops
         self.live = live
         self.router = router
-        self.profile = profile
+        self.settings_store = settings
+        self._settings_lock = threading.Lock()
+        self._cli_status: tuple[float, list[CliStatus]] | None = None
+
+    def _store(self) -> S.SettingsStore:
+        if self.settings_store is None:
+            raise ViewOnly("no settings file is configured")
+        return self.settings_store
+
+    def _agents(self) -> S.AgentSettings:
+        return self.router.agents if self.router is not None else self._store().load()
+
+    def settings(self) -> SettingsView:
+        store = self._store()
+        current = self._agents()
+        running = self._snapshot()
+        others = sum(1 for a in (running or {}).get("running_agents", {}).values() if a != current.to_json())
+        clis = [CliOption(id=c.id, name=c.name, app=c.app, label=f"{c.name}, via {c.app}") for c in S.CLIS]
+        models = [ModelOption(id=m.id, cli=m.cli, label=m.label, description=m.description, tier=m.tier,
+                              recommended_for=[r for r in S.ROLES if S.RECOMMENDED_TIER[r] == m.tier])
+                  for m in S.MODELS]
+        return SettingsView(
+            configured=store.saved() is not None, current=AgentSettings(**current.to_json()),
+            defaults=AgentSettings(**S.DEFAULT_SETTINGS.to_json()), clis=clis, models=models,
+            turns=TurnLimits(min=S.MIN_TURNS, max=S.MAX_TURNS, default=S.DEFAULT_TURNS,
+                             search_limit_m=int(SEARCH_M)),
+            live=self.router is not None, running_with_other_settings=others)
+
+    def put_settings(self, body: AgentSettings) -> SettingsView:
+        with self._settings_lock:
+            try:
+                agents = S.AgentSettings.from_json(body.model_dump())
+            except ConfigError as error:
+                raise InvalidSettings(str(error)) from None
+            self._store().save(agents)
+            if self.router is not None:
+                self.router.set_agents(agents)
+        return self.settings()
+
+    def cli_status(self, refresh: bool = False) -> list[CliStatus]:
+        with self._settings_lock:
+            cached = self._cli_status
+        if cached and not refresh and time.monotonic() - cached[0] < CLI_STATUS_TTL_S:
+            return cached[1]
+        at = utc_now()
+        statuses = [CliStatus(cli=s.cli, installed=s.installed, logged_in=s.logged_in, detail=s.detail,
+                              models=s.models, checked_at=at) for s in cli_statuses()]
+        with self._settings_lock:
+            self._cli_status = (time.monotonic(), statuses)
+        return statuses
 
     @cached_property
     def stops_gzip(self) -> bytes:
@@ -202,8 +263,9 @@ class Service:
     def _running(self, snapshot: Record | None) -> list[RunningStop]:
         if snapshot is not None:
             cancelling = set(snapshot["cancelling"])
+            agents = snapshot.get("running_agents", {})
             return [self._running_stop(r["stop_id"], r["name"], r["lat"], r["lon"], r["started_at"],
-                                       r["stop_id"] in cancelling)
+                                       r["stop_id"] in cancelling, agents.get(r["stop_id"]))
                     for r in snapshot["queue"] if r["state"] == "running"]
         running = []
         for stop_id in self.live.stop_ids():
@@ -213,7 +275,7 @@ class Service:
         return running
 
     def _running_stop(self, stop_id: str, name: str, lat: float, lon: float, started_at: str | None,
-                      cancelling: bool) -> RunningStop:
+                      cancelling: bool, agents: dict | None = None) -> RunningStop:
         live = self.live.snapshot(stop_id)
         photos = live.photos if live else []
         seen = live.last_seen if live else None
@@ -222,7 +284,8 @@ class Service:
             started_at=started_at or (live.started_at if live else None),
             turns=turn_count(live.lines) if live else 0, photos=len(photos),
             last_photo_url=live_url(stop_id, seen) if seen else None,
-            last_event=live.events[-1] if live and live.events else None, cancelling=cancelling)
+            last_event=live.events[-1] if live and live.events else None, cancelling=cancelling,
+            agents=AgentSettings(**agents) if agents else None)
 
     def _state(self, snapshot: Record | None, running: int) -> RouterState:
         by_status = stored.status_counts(self.run)
@@ -240,5 +303,4 @@ class Service:
             pause_reason=snapshot["pause_reason"] if snapshot else None,
             concurrency=snapshot["concurrency"] if snapshot else 0,
             max_concurrency=snapshot["max_concurrency"] if snapshot else 0,
-            profile=snapshot["profile"] if snapshot else self.profile,
             capture=Capture(**capture) if capture else None, counts=counts)

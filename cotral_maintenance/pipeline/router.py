@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from ..geo import distance_m
 from ..provenance import utc_now
 from ..routes import load_shapes
+from ..settings import EXPLORE_CONCURRENCY, AgentSettings
 from .explore import explore_one
 from .run import Opened
 
@@ -62,15 +63,14 @@ class Router:
         self.opened = opened
         self.ctx = opened.ctx
         self.run = opened.run
-        spec = self.ctx.spec
         self.max_concurrency = MAX_CONCURRENCY
         self.run.query(QUEUE_SCHEMA)
         self.run.query("UPDATE queue SET state = 'queued', started_at = NULL WHERE state = 'running'")
-        self.concurrency = self._clamp(concurrency or self.run.get_meta("router:concurrency", spec.concurrency))
+        self.concurrency = self._clamp(concurrency or self.run.get_meta("router:concurrency", EXPLORE_CONCURRENCY))
         self.paused = bool(self.run.get_meta("router:paused", False))
         self.pause_reason: str | None = None
         self._cond = threading.Condition()
-        self._running: dict[str, tuple[threading.Event, threading.Thread]] = {}
+        self._running: dict[str, tuple[threading.Event, threading.Thread, AgentSettings]] = {}
         self._requeue: set[str] = set()
         self._listeners: list[Callable[[dict], None]] = []
         self._shapes: dict[str, list] = {}
@@ -86,10 +86,10 @@ class Router:
     def close(self) -> None:
         with self._cond:
             self._closing = True
-            for stop_id, (cancel, _) in self._running.items():
+            for stop_id, (cancel, _, _) in self._running.items():
                 self._requeue.add(stop_id)
                 cancel.set()
-            threads = [t for _, t in self._running.values()]
+            threads = [t for _, t, _ in self._running.values()]
             self._cond.notify_all()
         for t in threads:
             t.join()
@@ -206,6 +206,17 @@ class Router:
         self._emit({"type": "state"})
         return self.concurrency
 
+    @property
+    def agents(self) -> AgentSettings:
+        return self.ctx.agents
+
+    def set_agents(self, agents: AgentSettings) -> AgentSettings:
+        with self._cond:
+            self.ctx.agents = agents.validated()
+            self._cond.notify_all()
+        self._emit({"type": "state"})
+        return agents
+
     def snapshot(self) -> dict:
         capturer = self.ctx.capturer
         with self._cond:
@@ -215,8 +226,9 @@ class Router:
             return {
                 "paused": self.paused, "pause_reason": self.pause_reason, "concurrency": self.concurrency,
                 "max_concurrency": self.max_concurrency, "running": len(self._running),
-                "cancelling": sorted(i for i, (e, _) in self._running.items() if e.is_set()),
-                "profile": self.opened.req.profile.name,
+                "cancelling": sorted(i for i, (e, _, _) in self._running.items() if e.is_set()),
+                "agents": self.ctx.agents.to_json(),
+                "running_agents": {i: a.to_json() for i, (_, _, a) in self._running.items()},
                 "capture": {"connected": capturer.connected, "slots": capturer.slot_count},
                 "queue": [dict(r) for r in rows],
             }
@@ -249,8 +261,10 @@ class Router:
         self.run.query("UPDATE queue SET state = 'running', started_at = ?, finished_at = NULL, reason = NULL "
                        "WHERE stop_id = ?", (utc_now(), stop_id))
         cancel = threading.Event()
-        thread = threading.Thread(target=self._work, args=(stop_id, cancel), name=f"explore-{stop_id}", daemon=True)
-        self._running[stop_id] = (cancel, thread)
+        agents = self.ctx.agents
+        thread = threading.Thread(target=self._work, args=(stop_id, cancel, agents), name=f"explore-{stop_id}",
+                                  daemon=True)
+        self._running[stop_id] = (cancel, thread, agents)
         thread.start()
 
     def _shapes_for(self, row: dict) -> dict:
@@ -260,11 +274,11 @@ class Router:
             self._shapes.update(load_shapes(self.opened.paths.gtfs, missing))
         return {k: self._shapes[k] for k in wanted if k in self._shapes}
 
-    def _work(self, stop_id: str, cancel: threading.Event) -> None:
+    def _work(self, stop_id: str, cancel: threading.Event, agents: AgentSettings) -> None:
         status, reason = "crashed", None
         try:
             row = self.run.stop(stop_id)
-            status = explore_one(self.ctx, row, self._shapes_for(row), cancel)
+            status = explore_one(self.ctx, row, self._shapes_for(row), cancel, agents)
         except Exception as error:
             logger.exception("Exploring %s failed", stop_id)
             reason = str(error)

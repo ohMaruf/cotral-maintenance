@@ -15,6 +15,7 @@ from cotral_maintenance.models import Stop
 from cotral_maintenance.pipeline import router as R
 from cotral_maintenance.pipeline.router import Router
 from cotral_maintenance.runstore import RunStore
+from cotral_maintenance.settings import DEFAULT_SETTINGS, SettingsStore
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
 ROWS = [{"stop_id": f"s{i}", "name": f"Stop {i}", "gtfs_lat": 41.9 + i * 0.01, "gtfs_lon": 12.5, "services": []}
@@ -90,8 +91,13 @@ def run(tmp_path):
 
 
 @pytest.fixture
-def view_service(run):
-    return Service(run, "run", all_stops(), LiveWork(run.root))
+def settings_store(tmp_path):
+    return SettingsStore(tmp_path / "settings.json")
+
+
+@pytest.fixture
+def view_service(run, settings_store):
+    return Service(run, "run", all_stops(), LiveWork(run.root), None, settings_store)
 
 
 @pytest.fixture
@@ -104,11 +110,9 @@ class FakeOpened:
     def __init__(self, run: RunStore):
         self.run = run
         self.all_stops = all_stops()
-        spec = SimpleNamespace(dialect="claude-code", concurrency=2)
-        self.ctx = SimpleNamespace(spec=spec, capturer=SimpleNamespace(connected=True, slot_count=4),
+        self.ctx = SimpleNamespace(agents=DEFAULT_SETTINGS, capturer=SimpleNamespace(connected=True, slot_count=4),
                                    stop_event=threading.Event(), stop_reason="")
         self.paths = SimpleNamespace(gtfs=run.root)
-        self.req = SimpleNamespace(profile=SimpleNamespace(name="test"))
 
     def select(self, stops):
         ids = {s.stop_id for s in stops}
@@ -126,7 +130,7 @@ class FakeOpened:
 def gate(monkeypatch):
     event = threading.Event()
 
-    def explore_one(ctx, row, shapes, cancel):
+    def explore_one(ctx, row, shapes, cancel, agents):
         while not event.is_set():
             if cancel.is_set():
                 return "interrupted"
@@ -139,12 +143,12 @@ def gate(monkeypatch):
 
 
 @pytest.fixture
-def router_service(run, gate):
+def router_service(run, gate, settings_store):
     opened = FakeOpened(run)
     router = Router(opened, concurrency=2)
     router.pause()
     router.start()
-    yield Service(run, "run", opened.all_stops, LiveWork(run.root), router, "test")
+    yield Service(run, "run", opened.all_stops, LiveWork(run.root), router, settings_store)
     gate.set()
     router.close()
 

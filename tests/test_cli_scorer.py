@@ -10,7 +10,7 @@ from cotral_maintenance.explorer.agent import CodexClient
 from cotral_maintenance.pipeline import score as score_module
 from cotral_maintenance.scorer import questions as Q
 from cotral_maintenance.scorer.cli import CliScorer, ScorerError, answer, parse, prompt
-from cotral_maintenance.settings import Paths, load_profile
+from cotral_maintenance.settings import DEFAULT_SETTINGS, Agent, AgentSettings
 
 STOP = Q.questions(lamp=False)
 LAMP = Q.questions(others=False)
@@ -97,15 +97,6 @@ def test_the_scorer_gives_up_after_three_bad_replies_or_on_a_spent_subscription(
         CliScorer(Client(), {}).answer(LAMP, STATE, [photo()] * 3)
 
 
-def test_subscription_profiles_score_one_tier_above_their_explorer():
-    paths = Paths.from_env()
-    expected = {"claude-haiku": ("claude-code", "sonnet"), "claude-sonnet": ("claude-code", "sonnet"),
-                "gemini-hydrogen": ("agy", "gemini-4-neon-low"), "codex-luna": ("codex", "gpt-6.1-terra")}
-    for name, (dialect, model) in expected.items():
-        scorer = load_profile(paths, name).scorer
-        assert (scorer.dialect, scorer.model) == (dialect, model)
-
-
 def test_the_codex_scorer_runs_terra_at_low_effort_through_the_explorer_client(monkeypatch):
     seen = {}
 
@@ -118,7 +109,8 @@ def test_the_codex_scorer_runs_terra_at_low_effort_through_the_explorer_client(m
 
     monkeypatch.setattr(agent.subprocess, "run", run)
     monkeypatch.setattr(score_module, "cli_version", lambda dialect: "codex-cli 0.170.0")
-    scorer = score_module.make_scorer(load_profile(Paths.from_env(), "codex-luna").scorer)
+    codex = AgentSettings(Agent("codex", "gpt-6-luna"), Agent("codex", "gpt-6.1-terra"), 10)
+    scorer = score_module.make_scorer(codex.spec("scorer"))
     assert isinstance(scorer, CliScorer) and isinstance(scorer.client, CodexClient)
     assert scorer.describe()["model"] == "gpt-6.1-terra" and scorer.describe()["effort"] == "low"
     answers = scorer.answer(LAMP, STATE, [photo()])
@@ -132,7 +124,7 @@ def test_the_cli_prompt_is_part_of_the_score_version(monkeypatch):
     from cotral_maintenance import versions as V
     from cotral_maintenance.scorer import cli
 
-    sonnet = load_profile(Paths.from_env(), "claude-haiku").scorer.describe()
+    sonnet = DEFAULT_SETTINGS.spec("scorer").describe()
     before = V.fingerprint(V.score_detail(sonnet))
     monkeypatch.setattr(cli, "INSTRUCTIONS", cli.INSTRUCTIONS + " Be brief.")
     assert V.fingerprint(V.score_detail(sonnet)) != before

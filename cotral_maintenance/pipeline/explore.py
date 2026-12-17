@@ -17,7 +17,7 @@ from ..explorer import HARNESS_VERSION
 from ..explorer.agent import CliExplorer, cli_version, vision_client
 from ..explorer.aerial import EsriTiles, draw_aerial, place_found, place_sightings
 from ..explorer.drawing import draw_map
-from ..explorer.llm import MAX_TURNS, LlmConfirmer, LlmScanner
+from ..explorer.llm import LlmConfirmer, LlmScanner
 from ..explorer.session import Session
 from ..explorer.world import build_world
 from ..models import Stop
@@ -25,7 +25,8 @@ from ..osm_store import OsmStore
 from ..provenance import git_state, utc_now
 from ..routes import Service, load_shapes
 from ..runstore import RunStore
-from ..settings import ModelSpec, Paths
+from ..settings import EXPLORE_CONCURRENCY, AgentSettings, ModelSpec, Paths
+from .. import versions as V
 
 logger = logging.getLogger(__name__)
 
@@ -38,14 +39,13 @@ ROOT = Path(__file__).resolve().parents[2]
 class ExploreContext:
     run: RunStore
     paths: Paths
-    spec: ModelSpec
+    agents: AgentSettings
     all_stops: dict[str, Stop]
     osm: OsmStore
     metadata: MetadataCache
     capturer: CaptureServer
     stop_event: threading.Event = field(default_factory=threading.Event)
     stop_reason: str = ""
-    max_turns: int | None = None
 
     def stop(self, reason: str) -> None:
         if not self.stop_event.is_set():
@@ -71,10 +71,18 @@ def explorer_description(spec: ModelSpec) -> dict:
     return {**spec.describe(), "confirmer": "same model, fresh call", "cli": cli_version(spec.dialect)}
 
 
-def explore_one(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading.Event | None = None) -> str:
+def explore_version(ctx: ExploreContext, explorer: dict) -> str:
+    detail = V.explore_detail(ctx.harness, explorer)
+    version = V.fingerprint(detail)
+    ctx.run.add_version(version, detail, ctx.run.stamp.get("explore", (None, None))[1])
+    return version
+
+
+def explore_one(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading.Event | None = None,
+                agents: AgentSettings | None = None) -> str:
     stop_id = row["stop_id"]
     try:
-        return explore_stop(ctx, row, shapes, cancel)
+        return explore_stop(ctx, row, shapes, cancel, agents)
     except ApiError as error:
         if error.fatal:
             ctx.stop(f"Google refused a request: {error}")
@@ -102,7 +110,7 @@ def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, st
             return "skipped"
         return explore_one(ctx, rows[stop_id], shapes)
 
-    with ThreadPoolExecutor(ctx.spec.concurrency, thread_name_prefix="explore") as pool:
+    with ThreadPoolExecutor(EXPLORE_CONCURRENCY, thread_name_prefix="explore") as pool:
         futures = {pool.submit(task, i): i for i in stop_ids}
         try:
             for done, future in enumerate(as_completed(futures), 1):
@@ -143,7 +151,8 @@ def progress_line(stop_id: str, entry: dict) -> None:
         logger.info("%s scan: %s on %s", stop_id, entry.get("status"), entry.get("piece"))
 
 
-def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading.Event | None = None) -> str:
+def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading.Event | None = None,
+                 agents: AgentSettings | None = None) -> str:
     stop_id = row["stop_id"]
 
     def should_stop() -> bool:
@@ -166,12 +175,14 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading
         progress_line(stop_id, entry)
 
     started_at, t0 = utc_now(), time.monotonic()
-    spec = ctx.spec
+    agents = agents or ctx.agents
+    spec = agents.spec("explorer")
     client = vision_client(spec.dialect, spec.model, ROOT)
     confirmer = LlmConfirmer(client, ctx.paths.reference_sign, ctx.paths.lookalikes, log)
     scanner = LlmScanner(client, ctx.paths.reference_sign, log)
-    base = {"stop_id": stop_id, "explorer": {**explorer_description(spec), "images": "browser"},
-            "harness": ctx.harness, "started_at": started_at}
+    explorer = explorer_description(spec)
+    base = {"stop_id": stop_id, "explorer": {**explorer, "images": "browser", "max_turns": agents.max_turns},
+            "harness": ctx.harness, "started_at": started_at, "version": explore_version(ctx, explorer)}
     session: Session | None = None
     stored = False
     try:
@@ -181,7 +192,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading
         session = made
         references = [ctx.paths.reference_sign, *ctx.paths.lookalikes]
         agent = CliExplorer(spec.dialect, spec.model, PROMPT.read_text(), references, draw_map, ROOT,
-                            ctx.max_turns or MAX_TURNS, should_stop=should_stop)
+                            agents.max_turns, should_stop=should_stop)
         ended, turns = agent.run(session, work, log, client)
         if ended == "interrupted":
             return "interrupted"

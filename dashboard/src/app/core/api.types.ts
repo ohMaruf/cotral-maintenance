@@ -8,7 +8,6 @@ export interface RouterState {
   pause_reason: string | null;
   concurrency: number;
   max_concurrency: number;
-  profile: string | null;
   capture: { connected: boolean; slots: number } | null;
   counts: {
     queued: number;

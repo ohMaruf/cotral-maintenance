@@ -9,7 +9,6 @@ from PIL import Image
 from .confirmer import Checklist, ConfirmerError, instructions, parse
 from .session import GRID, ScanReply, Session, ToolError
 
-MAX_TURNS = 10
 MAX_REPEATS = 4
 STALL_NUDGE, STALL_END = 4, 8
 REFERENCE_PX = 640

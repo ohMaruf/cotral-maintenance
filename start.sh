@@ -7,10 +7,10 @@ UI=$ROOT/dashboard
 BFF_PORT=${COTRAL_DASHBOARD_PORT:-8765}
 UI_PORT=4200
 
-usage="usage: ./start.sh [--prod] --run runs/<RUN> [--port N] [--bff-port N] [--no-router] [BFF options]
+usage="usage: ./start.sh [--prod] [--run runs/<RUN>] [--port N] [--bff-port N] [--no-router] [BFF options]
   dev: BFF on :8765 and the Angular dev server on :4200 (/api proxied); --prod: build the app, the BFF serves it
-  --run falls back to \$COTRAL_DASHBOARD_RUN; --no-router shows the run without hosting the router
-  other options (--profile, --concurrency, --max-turns, --host) go to cotral_dashboard serve"
+  --run falls back to \$COTRAL_DASHBOARD_RUN, then runs/default; --no-router shows the run without hosting the router
+  the AI agents are set from the dashboard; other options (--concurrency, --host) go to cotral_dashboard serve"
 
 mode=dev
 if [[ ${1:-} == --prod ]]; then mode=prod; shift; fi
@@ -37,7 +37,7 @@ while (( $# )); do
     *) bff_args+=($1); shift ;;
   esac
 done
-[[ -n ${COTRAL_DASHBOARD_RUN:-} ]] || die "no run: ./start.sh --run runs/<RUN>"
+export COTRAL_DASHBOARD_RUN=${COTRAL_DASHBOARD_RUN:-runs/default}
 run_dir=$COTRAL_DASHBOARD_RUN; [[ $run_dir == /* ]] || run_dir=$ROOT/$run_dir
 if (( ${bff_args[(I)--no-router]} )); then
   [[ -f $run_dir/run.sqlite ]] || die "no run at $run_dir (missing run.sqlite)"

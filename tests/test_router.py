@@ -8,6 +8,7 @@ from cotral_maintenance.models import Stop
 from cotral_maintenance.pipeline import router as R
 from cotral_maintenance.pipeline.router import Router, Spot, pick
 from cotral_maintenance.runstore import RunStore
+from cotral_maintenance.settings import DEFAULT_SETTINGS, Agent, AgentSettings
 
 DEG_PER_100M = 100 / 111_320
 
@@ -49,11 +50,9 @@ class FakeOpened:
     def __init__(self, root):
         self.run = RunStore(root, create=True)
         self.all_stops = {r["stop_id"]: Stop(r["stop_id"], r["name"], r["gtfs_lat"], r["gtfs_lon"]) for r in ROWS}
-        spec = SimpleNamespace(dialect="claude-code", concurrency=2)
-        self.ctx = SimpleNamespace(spec=spec, capturer=SimpleNamespace(connected=False, slot_count=1),
+        self.ctx = SimpleNamespace(agents=DEFAULT_SETTINGS, capturer=SimpleNamespace(connected=False, slot_count=1),
                                    stop_event=threading.Event(), stop_reason="")
         self.paths = SimpleNamespace(gtfs=root)
-        self.req = SimpleNamespace(profile=SimpleNamespace(name="test"))
 
     def select(self, stops):
         return self.run.add_stops([r for r in ROWS if r["stop_id"] in {s.stop_id for s in stops}])
@@ -83,7 +82,7 @@ def wait_for(predicate, timeout=5.0):
 
 
 def stub_explore(monkeypatch, gate: threading.Event, result="found"):
-    def explore_one(ctx, row, shapes, cancel):
+    def explore_one(ctx, row, shapes, cancel, agents):
         while not gate.is_set():
             if cancel.is_set():
                 return "interrupted"
@@ -99,7 +98,7 @@ def states(router):
 def test_router_runs_up_to_concurrency_and_clears_stored_stops(opened, monkeypatch):
     gate = threading.Event()
     stub_explore(monkeypatch, gate)
-    router = Router(opened)
+    router = Router(opened, concurrency=2)
     report = router.add(["s0", "s1", "s2", "nope"])
     assert report["queued"] == ["s0", "s1", "s2"] and report["unknown"] == ["nope"]
     router.start()
@@ -136,7 +135,7 @@ def test_reorder_and_explored_stops_need_again(opened, monkeypatch):
 
 
 def test_capture_failure_pauses_and_requeues(opened, monkeypatch):
-    def explore_one(ctx, row, shapes, cancel):
+    def explore_one(ctx, row, shapes, cancel, agents):
         ctx.stop_event.set()
         ctx.stop_reason = "the browser capture failed"
         return "failed"
@@ -156,3 +155,28 @@ def test_running_rows_are_requeued_on_restart(opened):
     router.add(["s0"])
     opened.run.query("UPDATE queue SET state = 'running'")
     assert states(Router(opened)) == {"s0": "queued"}
+
+
+def test_new_settings_apply_to_stops_started_after_the_change(opened, monkeypatch):
+    gates = {i: threading.Event() for i in ("s0", "s1")}
+    used = {}
+
+    def explore_one(ctx, row, shapes, cancel, agents):
+        used[row["stop_id"]] = agents
+        gates[row["stop_id"]].wait(5)
+        return "found"
+    monkeypatch.setattr(R, "explore_one", explore_one)
+    router = Router(opened, concurrency=1)
+    router.add(["s0", "s1"])
+    router.start()
+    wait_for(lambda: "s0" in used)
+    gemini = AgentSettings(Agent("agy", "gemini-4-hydrogen-low"), Agent("codex", "gpt-6.1-terra"), 20)
+    router.set_agents(gemini)
+    snapshot = router.snapshot()
+    assert snapshot["agents"] == gemini.to_json()
+    assert snapshot["running_agents"] == {"s0": DEFAULT_SETTINGS.to_json()}
+    gates["s0"].set()
+    wait_for(lambda: "s1" in used)
+    assert used == {"s0": DEFAULT_SETTINGS, "s1": gemini}
+    gates["s1"].set()
+    router.close()

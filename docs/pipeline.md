@@ -18,13 +18,15 @@ Each phase stores every stop as soon as it is done; re-running the same command 
 
 Stops go in chunks (`--chunk`, default 50): explore a chunk, score it, write `results.csv`, next chunk.
 
-## Models: profiles
+## Models: agent settings
 
-`config/profiles.toml` holds the profiles; `--profile` picks one (default `claude-haiku`, or
-`$COTRAL_PROFILE`). Each pairs an explorer with a scorer one tier up on the same subscription CLI:
-`claude-code` (`claude -p`), `agy` (`agy -p`) or `codex` (`codex exec`). The explorer drives the harness
-over MCP; the confirmer and the scanner are fresh calls to the same model; the scorer answers each question
-set in JSON. Every call runs at the lowest effort. Every result records the profile entry that produced it.
+Three settings, from a fixed catalogue in `cotral_maintenance/settings.py`: the exploration agent and the
+scoring agent (each a CLI, `claude-code` (`claude -p`), `codex` (`codex exec`) or `agy` (`agy -p`), and one of
+its models), and the explorer's turns per stop. `cotral run` takes `--explorer`, `--scorer` and `--max-turns`;
+the dashboard sets them from its settings page, live: a stop already being explored keeps the settings it
+started with. The last used values are kept in `runs/settings.json`. The explorer drives the harness over MCP;
+the confirmer and the scanner are fresh calls to the same model; the scorer answers each question set in JSON.
+Every call runs at the lowest effort. Every result records the CLI, the model, the CLI's version and the effort.
 
 `.env` needs `MAPS_API_KEY` (Places API enabled) for ingest; `MAPS_API_REFERRER` if the key is restricted
 by referrer. Every other input is in the dataset, `inputs/dataset.toml` (see the README).
@@ -50,7 +52,7 @@ sha256 of their bytes; the file is `media/<first 2 hex>/<sha256>.jpg`.
 
 | Table | Key | What |
 |---|---|---|
-| `meta` | key | `gtfs_stops_sha256`; `profile:<invocation>` (the profile used by each invocation) |
+| `meta` | key | `gtfs_stops_sha256`; `agents:<invocation>` (the agent settings each invocation started with; older runs: `profile:<invocation>`) |
 | `stops` | stop_id | `position` (run order), `name`, `gtfs_lat`, `gtfs_lon`, `services` JSON `[{shape_id, trips, previous[], next[]}]` |
 | `starts` | stop_id | `source` (`osm` / `places` / `gtfs`), `lat`, `lon`, `osm` JSON `{osm_id, kind, how, from_gtfs_m, ref, name, operator}`, `places` JSON `{status, reason, lat, lon, offset_m, place_id, ...}` |
 | `explorations` | stop_id | `status` (`found` / `not_found` / `no_imagery` / `error`), `reason`, `lat`, `lon`, `position_basis`, `evidence`, `plate_text`, `scan_date`, `stop_photos` JSON `[sha256]` (1-2), `explorer` JSON, `harness` JSON, `billed_static`, `billed_tiles` (always 0 since images come from the browser), `turns`, `seconds`, `started_at`, `finished_at`, `record` JSON |
@@ -101,8 +103,8 @@ Every result says what made it. Each phase has a **version**, a 12-hex hash of w
 | Phase | Hash of |
 |---|---|
 | ingest | `INGEST_VERSION`, the OSM store's build version, its extracts' sha256 and region (not when or where it was built), the GTFS `stops.txt` sha256 |
-| explore | `HARNESS_VERSION`, the explorer prompt's sha256, the reference images' sha256, the explorer profile entry and CLI version |
-| score | `SCORER_VERSION`, the sha256 of the scorer's prompt (system text, questions, state), the scorer profile entry and CLI version |
+| explore | `HARNESS_VERSION`, the explorer prompt's sha256, the reference images' sha256, the explorer's CLI, model, effort and CLI version |
+| score | `SCORER_VERSION`, the sha256 of the scorer's prompt (system text, questions, state), the scorer's CLI, model and effort |
 
 Ports and concurrency are left out (they change speed, not results), and so is the git commit: a
 commit that does not touch a phase must not split its rows. The commit, a sha256 of any uncommitted

@@ -16,17 +16,20 @@ queues and watches explorations and exports the results.
 
 More detail: [docs/pipeline.md](docs/pipeline.md) (phases, run format, scores, versions).
 
-## Profiles
+## AI agents
 
-| Profile | Explorer (also confirms and scans) | Scorer | CLI |
-|---|---|---|---|
-| `claude-haiku` (default) | Claude Haiku | Claude Sonnet | `claude -p` (Claude Code login) |
-| `claude-sonnet` | Claude Sonnet | Claude Sonnet | `claude -p` |
-| `gemini-hydrogen` | Gemini 4 Hydrogen (low) | Gemini 4 Neon (low) | `agy -p` (Antigravity login; `$AGY`, else `agy` on the PATH, else the one in Gemini.app) |
-| `codex-luna` | GPT-6 Luna | GPT-5.6 Terra | `codex exec` (ChatGPT login) |
+Three settings, chosen in the dashboard (or with `cotral run --explorer MODEL --scorer MODEL --max-turns N`):
+the model that explores (it also confirms and scans), the model that scores, and the explorer's turns per stop.
+The last used values are kept in `runs/settings.json`; a fresh install uses Haiku, Sonnet and 10 turns.
 
-Every CLI call runs at the lowest effort. A profile is picked with `--profile NAME` (or `COTRAL_PROFILE`);
-profiles live in [config/profiles.toml](config/profiles.toml).
+| CLI | Explores (recommended) | Scores (recommended) |
+|---|---|---|
+| `claude -p` (Claude Code login) | `haiku` | `sonnet` |
+| `codex exec` (ChatGPT login) | `gpt-6-luna` | `gpt-6.1-terra` |
+| `agy -p` (Antigravity login; `$AGY`, else `agy` on the PATH, else the one in Gemini.app) | `gemini-4-hydrogen-low` | `gemini-4-neon-low` |
+
+Either model of a CLI can take either role, and the two roles may use different CLIs. Every call runs at the
+lowest effort.
 
 ## Inputs: the dataset
 
@@ -77,8 +80,7 @@ operator's own stops in the GTFS.
 
 Other locations can be set in `.env` or the environment: `COTRAL_DATASET` (default `inputs/dataset.toml`),
 `COTRAL_GTFS` (`GTFS_COTRAL/`), `COTRAL_OSM_STORE` (`data/osm/osm.sqlite3`), `COTRAL_RUNS` (`runs/`),
-`COTRAL_CACHE` (`data/cache/`), `COTRAL_PROFILES` (see
-`cotral_maintenance/settings.py`).
+`COTRAL_CACHE` (`data/cache/`) (see `cotral_maintenance/settings.py`).
 
 ---
 
@@ -97,17 +99,19 @@ to the pipeline over a local WebSocket and captures the Maps website's views.
 ## Run
 
 ```bash
-uv run cotral run latina-qwen4 --stop-id f13457   # ingest, explore and score one stop
+uv run cotral run --stop-id f13457   # ingest, explore and score one stop in runs/default
 ```
+
+Every command works on `runs/default` unless a run name is given first (`cotral run RUN ...`).
 
 | Command | Does |
 |---|---|
-| `uv run cotral run RUN --limit N` | the first N stops of the sample (raising N later extends the same sample) |
-| `uv run cotral run RUN --stop-id f13457` | given stops (repeatable) |
-| `uv run cotral run RUN --resume` | continue a run: only what is not done yet |
-| `uv run cotral run RUN --resume --phases score --force score` | score the run's stops again |
-| `uv run cotral status RUN` | progress, versions, invocations |
-| `uv run cotral export RUN` | rewrite `runs/RUN/results.csv` and `results.xlsx` |
+| `uv run cotral run --limit N` | the first N stops of the sample (raising N later extends the same sample) |
+| `uv run cotral run --stop-id f13457` | given stops (repeatable) |
+| `uv run cotral run --resume` | continue the run: only what is not done yet |
+| `uv run cotral run --resume --phases score --force score` | score the run's stops again |
+| `uv run cotral status` | progress, versions, invocations |
+| `uv run cotral export` | rewrite `runs/default/results.csv` and `results.xlsx` |
 | `uv run cotral merge NEW A B` | a new run from runs A and B: per stop, a found row wins, then the later run |
 
 A run refuses to mix scores from different code or prompt versions; `cotral run` says what to do when that
@@ -119,9 +123,9 @@ Needs [uv](https://docs.astral.sh/uv/) and [fnm](https://github.com/Schniz/fnm) 
 `start.sh` installs the Python and Node dependencies.
 
 ```bash
-./start.sh --run runs/latina-qwen4               # http://localhost:4200 (BFF on :8765)
-./start.sh --prod --run runs/latina-qwen4        # build once, served by the BFF on :8765
-./start.sh --run runs/latina-qwen4 --no-router   # view only
+./start.sh                 # runs/default: http://localhost:4200 (BFF on :8765)
+./start.sh --prod          # build once, served by the BFF on :8765
+./start.sh --no-router     # view only
 ```
 
 ## Tests
@@ -138,7 +142,6 @@ cd dashboard && eval "$(fnm env)" && fnm use && npm run check       # Angular
 | `cotral_maintenance/` | the pipeline, `cotral` CLI |
 | `cotral_dashboard/`, `dashboard/` | the dashboard: BFF (FastAPI, hosts the exploration router) and web app (Angular) |
 | `capture-extension/` | the Chrome extension that captures Street View from the Maps website |
-| `config/profiles.toml` | model profiles |
 | `docs/` | pipeline, explorer design and harness versions |
 | `experiments/` | scratch experiments, not part of the pipeline |
 | `inputs/` | the data repository (submodule): `dataset.toml`, the GTFS zip, the OSM extracts (LFS), ground truth |

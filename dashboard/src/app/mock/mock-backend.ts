@@ -185,12 +185,11 @@ export class MockBackend {
     const count = (s: ExploreStatus) => statuses.filter((x) => x === s).length;
     return {
       router: this.router,
-      run: 'latina-qwen4',
+      run: 'default',
       paused: this.paused,
       pause_reason: this.pauseReason,
       concurrency: this.concurrency,
       max_concurrency: 16,
-      profile: 'claude-haiku',
       capture: this.capture,
       counts: {
         queued: this.queue.filter((q) => q.state === 'queued').length,

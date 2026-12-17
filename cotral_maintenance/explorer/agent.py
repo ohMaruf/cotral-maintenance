@@ -11,6 +11,8 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 import anyio
@@ -20,14 +22,15 @@ from PIL import Image as PILImage
 
 from ..browser.server import CaptureError
 from ..errors import ApiError, CotralMaintenanceError
+from ..settings import EFFORT
 from .llm import MAX_REPEATS, STALL_END, STALL_NUDGE, TOOLS, call, check, progress
 from .session import Session, ToolError
 
 CHILD_ENV_DROP = {"ANTHROPIC_API_KEY", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_MESSAGING_SOCKET",
                   "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
                   "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"}
-EFFORT = "low"
 VISION_TIMEOUT_S = 300
+STATUS_TIMEOUT_S = 20
 EXPLORER_TIMEOUT_S = 3600
 EXTRA_AGENT_TURNS = 10
 GRACE_AFTER_END_S = 60
@@ -53,6 +56,68 @@ def _version(argv: list[str]) -> str:
         return subprocess.run(argv, capture_output=True, text=True, timeout=30, env=child_env()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return "unknown"
+
+
+@dataclass(frozen=True)
+class CliStatus:
+    cli: str
+    installed: bool
+    logged_in: bool | None
+    detail: str
+    models: list[str] | None = None
+
+
+def _probe(argv: list[str]) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=STATUS_TIMEOUT_S, env=child_env(),
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _claude_status() -> CliStatus:
+    if not shutil.which("claude"):
+        return CliStatus("claude-code", False, None, "Claude Code is not installed")
+    run = _probe(["claude", "auth", "status"])
+    try:
+        state = json.loads(run.stdout) if run else {}
+    except ValueError:
+        state = {}
+    if "loggedIn" not in state:
+        return CliStatus("claude-code", True, None, "could not read `claude auth status`")
+    if not state["loggedIn"]:
+        return CliStatus("claude-code", True, False, "not logged in: run `claude` and log in")
+    return CliStatus("claude-code", True, True, f"logged in ({state.get('authMethod') or 'unknown method'})")
+
+
+def _codex_status() -> CliStatus:
+    if not shutil.which("codex"):
+        return CliStatus("codex", False, None, "Codex is not installed")
+    run = _probe(["codex", "login", "status"])
+    if run is None:
+        return CliStatus("codex", True, None, "could not run `codex login status`")
+    text = (run.stdout or run.stderr).strip()
+    if run.returncode == 0 and text.lower().startswith("logged in"):
+        return CliStatus("codex", True, True, text)
+    return CliStatus("codex", True, False, text or "not logged in: run `codex login`")
+
+
+def _agy_status() -> CliStatus:
+    binary = agy_binary()
+    if not (shutil.which(binary) or Path(binary).is_file()):
+        return CliStatus("agy", False, None, "Antigravity is not installed")
+    run = _probe([binary, "models"])
+    if run is None:
+        return CliStatus("agy", True, None, "could not run `agy models`")
+    models = [line.split()[0] for line in run.stdout.splitlines() if line.strip() and not line.startswith("Fetching")]
+    if run.returncode == 0 and models:
+        return CliStatus("agy", True, True, f"logged in, {len(models)} models available", models)
+    return CliStatus("agy", True, False, (run.stderr or run.stdout).strip()[-300:] or "not logged in: run `agy login`")
+
+
+def cli_statuses() -> list[CliStatus]:
+    with ThreadPoolExecutor(3) as pool:
+        return list(pool.map(lambda probe: probe(), (_claude_status, _codex_status, _agy_status)))
 
 
 def _jpeg(path: Path) -> Image:

@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+CliId = Literal["claude-code", "codex", "agy"]
+Role = Literal["explorer", "scorer"]
 QueueStateName = Literal["queued", "running", "failed", "cancelled"]
 ExploreStatus = Literal["found", "not_found", "no_imagery", "error"]
 EventKind = Literal["turn", "confirm", "scan", "error", "end", "other"]
@@ -35,7 +37,6 @@ class RouterState(BaseModel):
     pause_reason: str | None
     concurrency: int
     max_concurrency: int
-    profile: str | None
     capture: Capture | None
     counts: Counts
 
@@ -124,6 +125,7 @@ class RunningStop(BaseModel):
     last_photo_url: str | None
     last_event: AgentEvent | None
     cancelling: bool
+    agents: "AgentSettings | None" = None
 
 
 class ExplorationSummary(BaseModel):
@@ -181,3 +183,60 @@ class StopHit(BaseModel):
     lon: float
     in_queue: QueueStateName | None
     explored: ExploreStatus | None
+
+
+class AgentChoice(BaseModel):
+    cli: CliId
+    model: str
+
+
+class AgentSettings(BaseModel):
+    explorer: AgentChoice
+    scorer: AgentChoice
+    max_turns: int
+
+
+class CliOption(BaseModel):
+    id: CliId
+    name: str
+    app: str
+    label: str
+
+
+class ModelOption(BaseModel):
+    id: str
+    cli: CliId
+    label: str
+    description: str
+    tier: Literal["light", "strong"]
+    recommended_for: list[Role]
+
+
+class TurnLimits(BaseModel):
+    min: int
+    max: int
+    default: int
+    search_limit_m: int
+
+
+class SettingsView(BaseModel):
+    configured: bool
+    current: AgentSettings
+    defaults: AgentSettings
+    clis: list[CliOption]
+    models: list[ModelOption]
+    turns: TurnLimits
+    live: bool
+    running_with_other_settings: int
+
+
+class CliStatus(BaseModel):
+    cli: CliId
+    installed: bool
+    logged_in: bool | None
+    detail: str
+    models: list[str] | None
+    checked_at: str
+
+
+RunningStop.model_rebuild()

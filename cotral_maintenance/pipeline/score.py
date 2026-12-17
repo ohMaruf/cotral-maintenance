@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from ..runstore import SCORE_COLUMNS, RunStore
 from ..scorer import questions as Q
-from ..explorer.agent import EFFORT, cli_version, vision_client
+from ..explorer.agent import cli_version, vision_client
 from ..scorer.cli import CliScorer, ScorerError
 from ..settings import ROOT, ModelSpec
 
@@ -16,7 +16,7 @@ STOPS_IN_FLIGHT = 2
 
 def make_scorer(spec: ModelSpec) -> CliScorer:
     return CliScorer(vision_client(spec.dialect, spec.model, ROOT),
-                     {**spec.describe(), "cli": cli_version(spec.dialect), "effort": EFFORT})
+                     {**spec.describe(), "cli": cli_version(spec.dialect)})
 
 
 def scorable(run: RunStore, stop_ids: list[str], version: str | None = None) -> list[str]:

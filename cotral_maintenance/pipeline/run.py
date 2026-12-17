@@ -16,7 +16,7 @@ from ..places import PlacesClient
 from ..provenance import sha256_file
 from ..runstore import RunStore
 from .. import versions as V
-from ..settings import GoogleKey, Paths, Profile
+from ..settings import AgentSettings, GoogleKey, Paths
 from .explore import ExploreContext, explore, explorer_description, harness
 from .export import write_results
 from .ingest import ingest, select_into_run
@@ -30,14 +30,13 @@ PHASES = ("ingest", "explore", "score")
 @dataclass
 class RunRequest:
     run_id: str
-    profile: Profile
+    agents: AgentSettings
     stops: list[Stop] | None
     phases: tuple[str, ...] = PHASES
     chunk: int = 50
     force: tuple[str, ...] = ()
     allow_new_gtfs: bool = False
     allow_mixed: bool = False
-    max_turns: int | None = None
 
 
 class MixedVersions(ValueError):
@@ -88,17 +87,15 @@ def open_run(req: RunRequest, paths: Paths) -> Opened:
     all_stops = {s.stop_id: s for s in _load_all_stops(stops_file)}
     run = RunStore(paths.runs / req.run_id, create=True)
     code = V.pipeline()
-    seq = run.begin_invocation(host_info(), {"run_id": req.run_id, "profile": req.profile.name,
+    seq = run.begin_invocation(host_info(), {"run_id": req.run_id, "agents": req.agents.to_json(),
                                              "phases": list(req.phases), "chunk": req.chunk, "force": list(req.force),
-                                             "allow_mixed": req.allow_mixed, "max_turns": req.max_turns,
+                                             "allow_mixed": req.allow_mixed,
                                              "stops": None if req.stops is None else len(req.stops)}, code["git"],
                                {"package": code["package"]})
     opened = Opened(req, paths, run, seq, all_stops)
     try:
         _check_inputs(run, stops_file, req.allow_new_gtfs)
-        run.set_meta(f"profile:{seq}", {"name": req.profile.name, "description": req.profile.description,
-                                        "explorer": req.profile.explorer.describe(),
-                                        "scorer": req.profile.scorer.describe()})
+        run.set_meta(f"agents:{seq}", req.agents.to_json())
     except BaseException:
         opened.close("error", {})
         raise
@@ -122,8 +119,7 @@ def prepare(opened: Opened, targets: list[str]) -> None:
     metadata = open_metadata_cache(paths.cache, WebsitePanoLookup().get_metadata, "streetview_metadata_website.sqlite")
     capturer = CaptureServer()
     capturer.start()
-    opened.ctx = ExploreContext(run, paths, req.profile.explorer, opened.all_stops, osm, metadata, capturer,
-                                max_turns=req.max_turns)
+    opened.ctx = ExploreContext(run, paths, req.agents, opened.all_stops, osm, metadata, capturer)
 
 
 def run_pipeline(req: RunRequest, paths: Paths) -> dict:
@@ -144,7 +140,7 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
                 counts["ingest"] = ingested
 
         ctx = opened.ctx
-        scorer = make_scorer(req.profile.scorer) if "score" in req.phases else None
+        scorer = make_scorer(req.agents.spec("scorer")) if "score" in req.phases else None
         step = max(req.chunk, 1)
         for start in range(0, len(targets), step):
             chunk = targets[start:start + step]
@@ -175,8 +171,8 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
 
 def phase_versions(req: RunRequest, paths: Paths, osm: OsmStore, gtfs_sha256: str) -> dict[str, dict]:
     return {"ingest": V.ingest_detail(osm.meta(), gtfs_sha256),
-            "explore": V.explore_detail(harness(paths), explorer_description(req.profile.explorer)),
-            "score": V.score_detail(req.profile.scorer.describe())}
+            "explore": V.explore_detail(harness(paths), explorer_description(req.agents.spec("explorer"))),
+            "score": V.score_detail(req.agents.spec("scorer").describe())}
 
 
 MIXABLE = ("ingest", "explore")

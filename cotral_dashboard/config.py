@@ -12,11 +12,9 @@ def repo_path(path: Path | str) -> Path:
 
 @dataclass(frozen=True)
 class Settings:
-    run: Path
+    run: Path | None = None
     host: str = "127.0.0.1"
     port: int = 8765
-    profile: str | None = None
     concurrency: int | None = None
-    max_turns: int | None = None
     router: bool = True
     frontend_dist: Path = DEFAULT_DIST

@@ -65,10 +65,11 @@ def _merge(target: Path, sources: list[Path]) -> dict:
                                      json.dumps(args), old["git"], old["counts"], old["versions"]))
                     seqs[(n, old["seq"])] = cur.lastrowid
                 for key, value in c.execute(f"SELECT key, value FROM {s}.meta").fetchall():
-                    if key.startswith("profile:"):
-                        new = seqs.get((n, int(key.split(":")[1])))
+                    prefix, _, seq = key.partition(":")
+                    if prefix in ("profile", "agents") and seq.isdigit():
+                        new = seqs.get((n, int(seq)))
                         if new is not None:
-                            c.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"profile:{new}", value))
+                            c.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"{prefix}:{new}", value))
                 for v in c.execute(f"SELECT * FROM {s}.versions").fetchall():
                     c.execute("INSERT OR IGNORE INTO versions VALUES (?, ?, ?, ?)",
                               (v["version"], v["phase"], v["detail"], seqs.get((n, v["first_invocation"]))))

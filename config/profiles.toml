@@ -42,4 +42,4 @@ model = "gpt-6-luna"
 
 [profiles.codex-luna.scorer]
 dialect = "codex"
-model = "gpt-5.6-terra"
+model = "gpt-6.1-terra"

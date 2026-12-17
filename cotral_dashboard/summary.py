@@ -3,7 +3,7 @@ from cotral_maintenance.pipeline.export import rows
 from cotral_maintenance.pipeline.export_xlsx import ELEMENT_COLUMNS, element, level, maps_link, position, score, street_view_link
 from cotral_maintenance.runstore import RunStore
 
-from .schemas import ElementScore, StopScore, StopSummary
+from .schemas import ElementScore, ResultRow, StopScore, StopSummary
 
 
 def stop_summary(run: RunStore, stop_id: str) -> StopSummary | None:
@@ -31,3 +31,13 @@ def _score(d: dict) -> StopScore | None:
     return StopScore(condition=points, level=level(points) or "", elements=elements,
                      missing=[L.MISSING_NAMES[m] for m in d["missing"].split(";")] if d.get("missing") else [],
                      needs_review=bool(d["needs_review"]), review_reason=d["review_reason"] or None)
+
+
+def result_rows(run: RunStore) -> list[ResultRow]:
+    return [ResultRow(
+        stop_id=d["stop_id"], name=d["name"], status=d["status"], condition=score(d.get("condition")),
+        level=level(score(d.get("condition"))),
+        missing=[L.MISSING_NAMES[m] for m in d["missing"].split(";")] if d.get("missing") else [],
+        needs_review=bool(d["needs_review"]), review_reason=d["review_reason"] or None,
+        from_gtfs_m=d.get("found_from_gtfs_m"), finished_at=d.get("finished_at"))
+        for d in rows(run) if d["status"] is not None]

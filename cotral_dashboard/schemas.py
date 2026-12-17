@@ -147,6 +147,19 @@ class ExplorationSummary(BaseModel):
     cover_url: str | None
 
 
+class ResultRow(BaseModel):
+    stop_id: str
+    name: str
+    status: ExploreStatus
+    condition: int | None
+    level: str | None
+    missing: list[str]
+    needs_review: bool
+    review_reason: str | None
+    from_gtfs_m: float | None
+    finished_at: str | None
+
+
 class StartPosition(BaseModel):
     source: Literal["osm", "places", "gtfs"]
     lat: float

@@ -21,9 +21,9 @@ from . import explorations as stored
 from .live import LiveSnapshot, LiveWork, live_url
 from .schemas import (
     AddReport, AgentSettings, Capture, CliOption, CliStatus, Counts, ExplorationSummary, ModelOption, Photo,
-    QueueItem, RouterState, RunningStop, SettingsView, StartPosition, StopDetail, StopHit, TurnLimits,
+    QueueItem, ResultRow, RouterState, RunningStop, SettingsView, StartPosition, StopDetail, StopHit, TurnLimits,
 )
-from .summary import stop_summary
+from .summary import result_rows as summary_rows, stop_summary
 from .transcript import events_of, parse_lines, turn_count
 
 if TYPE_CHECKING:
@@ -177,6 +177,9 @@ class Service:
 
     def explorations(self, status: str | None, q: str | None, limit: int) -> list[ExplorationSummary]:
         return stored.summaries(self.run, status, q, limit)
+
+    def results(self) -> list[ResultRow]:
+        return summary_rows(self.run)
 
     def results_xlsx(self) -> bytes:
         return workbook_bytes(result_rows(self.run))

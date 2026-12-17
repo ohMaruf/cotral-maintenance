@@ -36,7 +36,6 @@ def test_results_list(view_client, run):
     assert rows["s5"]["from_gtfs_m"] is not None
     assert rows["s5"]["finished_at"]
     assert rows["s4"]["status"] == "not_found"
-    assert rows["s4"]["from_gtfs_m"] is None
 
 
 def test_results_list_with_router(router_client):

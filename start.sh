@@ -5,7 +5,7 @@ setopt err_exit no_unset pipe_fail
 ROOT=${0:A:h}
 UI=$ROOT/dashboard
 BFF_PORT=${COTRAL_DASHBOARD_PORT:-8765}
-UI_PORT=4200
+UI_PORT=5678
 
 usage="usage: ./start.sh [--prod] [--run runs/<RUN>] [--port N] [--bff-port N] [--no-router] [BFF options]
   dev: BFF on :8765 and the Angular dev server on :4200 (/api proxied); --prod: build the app, the BFF serves it

@@ -41,6 +41,12 @@
           <dt>running</dt>
           <dd>{{ s.counts.running }}</dd>
         </div>
+        @if (s.counts.scoring > 0) {
+          <div>
+            <dt>scoring</dt>
+            <dd>{{ s.counts.scoring }}</dd>
+          </div>
+        }
         <div [class.bad]="s.counts.failed > 0">
           <dt>failed</dt>
           <dd>{{ s.counts.failed }}</dd>

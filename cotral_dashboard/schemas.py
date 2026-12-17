@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 CliId = Literal["claude-code", "codex", "agy"]
 Role = Literal["explorer", "scorer"]
-QueueStateName = Literal["queued", "running", "failed", "cancelled"]
+QueueStateName = Literal["queued", "running", "scoring", "failed", "cancelled"]
 ExploreStatus = Literal["found", "not_found", "no_imagery", "error"]
 EventKind = Literal["turn", "confirm", "scan", "error", "end", "other"]
 
@@ -21,6 +21,7 @@ class Capture(BaseModel):
 class Counts(BaseModel):
     queued: int = 0
     running: int = 0
+    scoring: int = 0
     failed: int = 0
     cancelled: int = 0
     explored: int = 0

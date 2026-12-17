@@ -21,6 +21,7 @@ export function routerState(over: Partial<RouterState> = {}): RouterState {
     counts: {
       queued: 0,
       running: 0,
+      scoring: 0,
       failed: 0,
       cancelled: 0,
       explored: 0,

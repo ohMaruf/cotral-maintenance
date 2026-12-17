@@ -3,6 +3,7 @@ import { haversine } from './format';
 
 export type StopState =
   | 'running'
+  | 'scoring'
   | 'queued'
   | 'failed'
   | 'cancelled'
@@ -120,6 +121,7 @@ export function actionsFor(
   if (state === 'unexplored') return twinFree ? ['add', 'add_both', 'open'] : ['add', 'open'];
   if (isExplored(state))
     return twinFree ? ['reexplore', 'add_twin', 'open'] : ['reexplore', 'open'];
+  if (state === 'scoring') return ['open'];
   if (state === 'queued') return ['move_top', 'remove', 'open'];
   if (state === 'failed' || state === 'cancelled') return ['retry', 'remove', 'open'];
   return ['cancel', 'open'];

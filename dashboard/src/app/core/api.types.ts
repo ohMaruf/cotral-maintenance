@@ -1,4 +1,4 @@
-export type QueueState = 'queued' | 'running' | 'failed' | 'cancelled';
+export type QueueState = 'queued' | 'running' | 'scoring' | 'failed' | 'cancelled';
 export type ExploreStatus = 'found' | 'not_found' | 'no_imagery' | 'error';
 
 export interface RouterState {
@@ -11,6 +11,7 @@ export interface RouterState {
   counts: {
     queued: number;
     running: number;
+    scoring: number;
     failed: number;
     cancelled: number;
     explored: number;

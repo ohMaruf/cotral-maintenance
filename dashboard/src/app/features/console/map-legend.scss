@@ -89,6 +89,11 @@ label {
       0 0 0 3px var(--accent);
   }
 
+  &.scoring {
+    background: var(--found);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
   &.queued {
     background: var(--accent);
     width: 7px;

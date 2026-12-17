@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 Record = dict[str, Any]
 SEARCH_LIMIT = 30
 CLI_STATUS_TTL_S = 30.0
-QUEUE_STATES = ("queued", "running", "failed", "cancelled")
+QUEUE_STATES = ("queued", "running", "scoring", "failed", "cancelled")
 
 
 class ViewOnly(Exception):

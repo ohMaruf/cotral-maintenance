@@ -386,6 +386,11 @@ textarea.field {
     box-shadow: 0 0 0 1px var(--accent);
   }
 
+  &.scoring {
+    background: var(--found);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
   &.failed,
   &.cancelled {
     background: transparent;

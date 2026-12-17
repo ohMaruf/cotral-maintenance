@@ -91,6 +91,10 @@ describe('actionsFor', () => {
     expect(actionsFor('running', false, null)).toEqual(['open']);
   });
 
+  it('only offers Open while a stop is being scored', () => {
+    expect(actionsFor('scoring', true, null)).toEqual(['open']);
+  });
+
   it('offers adding for unexplored stops, both sides when the twin is free', () => {
     expect(actionsFor('unexplored', true, null)).toEqual(['add', 'open']);
     expect(actionsFor('unexplored', true, free)).toEqual(['add', 'add_both', 'open']);

@@ -53,6 +53,7 @@ class FakeOpened:
         self.ctx = SimpleNamespace(agents=DEFAULT_SETTINGS, capturer=SimpleNamespace(connected=False, slot_count=1),
                                    stop_event=threading.Event(), stop_reason="")
         self.paths = SimpleNamespace(gtfs=root)
+        self.seq = 1
 
     def select(self, stops):
         return self.run.add_stops([r for r in ROWS if r["stop_id"] in {s.stop_id for s in stops}])
@@ -180,3 +181,90 @@ def test_new_settings_apply_to_stops_started_after_the_change(opened, monkeypatc
     assert used == {"s0": DEFAULT_SETTINGS, "s1": gemini}
     gates["s1"].set()
     router.close()
+
+
+def stub_scoring(monkeypatch, router, release: threading.Event, fail: set | None = None):
+    scored, explored = [], []
+    fail = fail if fail is not None else set()
+
+    def explore_one(ctx, row, shapes, cancel, agents):
+        explored.append(row["stop_id"])
+        return "found"
+
+    def score_stop(run, scorer, stop_id, stamp=None):
+        release.wait(5)
+        if stop_id in fail:
+            raise R.ScorerError("no JSON answer")
+        scored.append((stop_id, scorer))
+
+    monkeypatch.setattr(R, "explore_one", explore_one)
+    monkeypatch.setattr(R, "make_scorer", lambda spec: spec)
+    monkeypatch.setattr(R, "score_stamp", lambda run, spec, seq: ("v", seq))
+    monkeypatch.setattr(R, "score_stop", score_stop)
+    monkeypatch.setattr(router, "_scorable", lambda stop_id: True)
+    return scored, explored
+
+
+def test_a_found_stop_is_scored_right_away_with_the_settings_it_started_with(opened, monkeypatch):
+    release = threading.Event()
+    router = Router(opened, concurrency=1)
+    scored, explored = stub_scoring(monkeypatch, router, release)
+    router.add(["s0"])
+    router.start()
+    wait_for(lambda: states(router) == {"s0": "scoring"})
+    assert router.snapshot()["running"] == 0
+    router.set_agents(AgentSettings("codex", "gpt-6-luna", "gpt-6.1-terra", 10))
+    release.set()
+    wait_for(lambda: not states(router))
+    assert [(i, s.model, s.dialect) for i, s in scored] == [("s0", "sonnet", "claude-code")]
+    router.close()
+
+
+def test_a_failed_score_is_retryable_without_exploring_again(opened, monkeypatch):
+    release = threading.Event()
+    release.set()
+    fail = {"s0"}
+    router = Router(opened, concurrency=1)
+    scored, explored = stub_scoring(monkeypatch, router, release, fail)
+    router.add(["s0"])
+    router.start()
+    wait_for(lambda: states(router) == {"s0": "failed"})
+    row = router.snapshot()["queue"][0]
+    assert row["reason"].startswith("scoring failed: no JSON answer")
+    fail.clear()
+    assert router.retry(["s0"]) == 1
+    wait_for(lambda: not states(router))
+    assert explored == ["s0"] and [i for i, _ in scored] == ["s0"]
+    router.close()
+
+
+def test_a_scoring_stop_cannot_be_removed_and_resumes_after_a_restart(opened, monkeypatch):
+    release = threading.Event()
+    router = Router(opened, concurrency=1)
+    scored, _ = stub_scoring(monkeypatch, router, release)
+    opened.select([opened.all_stops["s1"]])
+    router.add(["s0"])
+    router.start()
+    wait_for(lambda: states(router) == {"s0": "scoring"})
+    assert router.remove(["s0"]) == 0
+    release.set()
+    wait_for(lambda: not states(router))
+    opened.run.query("INSERT INTO queue (stop_id, rank, state, added_at) VALUES ('s1', 5, 'scoring', 't')")
+    again = Router(opened, concurrency=1)
+    monkeypatch.setattr(again, "_scorable", lambda stop_id: True)
+    again.start()
+    wait_for(lambda: not states(again))
+    assert [i for i, _ in scored] == ["s0", "s1"]
+    again.close()
+    router.close()
+
+
+def test_an_old_queue_table_gains_the_scoring_state(tmp_path):
+    o = FakeOpened(tmp_path / "old")
+    o.run.add_stops(ROWS[:1])
+    o.run.query(R.QUEUE_SCHEMA.replace("'running', 'scoring'", "'running'"))
+    o.run.query("INSERT INTO queue (stop_id, rank, state, added_at) VALUES ('s0', 0, 'failed', 't')")
+    Router(o, concurrency=1)
+    o.run.query("UPDATE queue SET state = 'scoring' WHERE stop_id = 's0'")
+    assert [r["state"] for r in o.run.query("SELECT state FROM queue")] == ["scoring"]
+    o.run.close()

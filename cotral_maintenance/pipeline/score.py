@@ -3,6 +3,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from .. import versions as V
 from ..runstore import SCORE_COLUMNS, RunStore
 from ..scorer import questions as Q
 from ..explorer.agent import cli_version, vision_client
@@ -29,10 +30,17 @@ def scorable(run: RunStore, stop_ids: list[str], version: str | None = None) -> 
             and (r["scored"] is None or (version and r["scored_with"] and r["scored_with"] != version))]
 
 
+def score_stamp(run: RunStore, spec: ModelSpec, invocation: int) -> tuple[str, int]:
+    detail = V.score_detail(spec.describe())
+    version = V.fingerprint(detail)
+    run.add_version(version, detail, invocation)
+    return version, invocation
+
+
 PHOTO_COLUMNS = "media, toward, pano_id, heading, fov, lat, lon"
 
 
-def score_stop(run: RunStore, scorer: CliScorer, stop_id: str) -> None:
+def score_stop(run: RunStore, scorer: CliScorer, stop_id: str, stamp: tuple[str, int] | None = None) -> None:
     stop = run.stop(stop_id)
     exploration = run.exploration(stop_id)
     lat, lon = exploration["lat"], exploration["lon"]
@@ -56,7 +64,8 @@ def score_stop(run: RunStore, scorer: CliScorer, stop_id: str) -> None:
     values = Q.values(answers)
     values = {c: values.get(c) for c in SCORE_COLUMNS}
     run.put_score({"stop_id": stop_id, "photos": exploration["stop_photos"][:2], "scorer": scorer.describe(), **values,
-                   "answers": answers, "seconds": round(seconds, 2)})
+                   "answers": answers, "seconds": round(seconds, 2),
+                   **({"version": stamp[0], "invocation": stamp[1]} if stamp else {})})
 
 
 def score(run: RunStore, scorer: CliScorer, stop_ids: list[str],

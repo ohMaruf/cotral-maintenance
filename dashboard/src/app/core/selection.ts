@@ -8,6 +8,7 @@ export const LARGE_BATCH = 50;
 
 export type LegendKey =
   | 'running'
+  | 'scoring'
   | 'queued'
   | 'failed'
   | 'found'
@@ -19,6 +20,7 @@ export type LegendKey =
 
 export const LEGEND_KEYS: LegendKey[] = [
   'running',
+  'scoring',
   'queued',
   'failed',
   'found',
@@ -31,6 +33,7 @@ export const LEGEND_KEYS: LegendKey[] = [
 
 export const LEGEND_LABEL: Record<LegendKey, string> = {
   running: 'Running',
+  scoring: 'Scoring',
   queued: 'Queued',
   failed: 'Failed or cancelled',
   found: 'Found',
@@ -108,6 +111,7 @@ const BREAKDOWN_ORDER: [StopState, string][] = [
   ['error', 'error'],
   ['queued', 'queued'],
   ['running', 'running'],
+  ['scoring', 'scoring'],
   ['failed', 'failed'],
   ['cancelled', 'cancelled'],
 ];

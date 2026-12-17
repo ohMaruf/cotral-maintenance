@@ -214,6 +214,7 @@ export class MockBackend {
       counts: {
         queued: this.queue.filter((q) => q.state === 'queued').length,
         running: this.agents.length,
+        scoring: this.queue.filter((q) => q.state === 'scoring').length,
         failed: this.queue.filter((q) => q.state === 'failed').length,
         cancelled: this.queue.filter((q) => q.state === 'cancelled').length,
         explored: this.explored.size,

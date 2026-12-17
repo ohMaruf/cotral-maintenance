@@ -7,23 +7,26 @@ from dataclasses import dataclass
 from ..geo import distance_m
 from ..provenance import utc_now
 from ..routes import load_shapes
+from ..scorer.cli import ScorerError
 from ..settings import EXPLORE_CONCURRENCY, AgentSettings
 from .explore import explore_one
 from .run import Opened
+from .score import make_scorer, score_stamp, score_stop
 
 logger = logging.getLogger(__name__)
 
+SCORE_FAILED = "scoring failed"
 SPREAD_M = 500.0
 TWIN_M = 1000.0
 MAX_CONCURRENCY = 16
 STORED = {"found", "not_found", "no_imagery", "error"}
-STATES = ("queued", "running", "failed", "cancelled")
+STATES = ("queued", "running", "scoring", "failed", "cancelled")
 
 QUEUE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS queue (
     stop_id      TEXT PRIMARY KEY REFERENCES stops(stop_id),
     rank         REAL NOT NULL,
-    state        TEXT NOT NULL CHECK (state IN ('queued', 'running', 'failed', 'cancelled')),
+    state        TEXT NOT NULL CHECK (state IN ('queued', 'running', 'scoring', 'failed', 'cancelled')),
     added_at     TEXT NOT NULL,
     started_at   TEXT,
     finished_at  TEXT,
@@ -65,22 +68,37 @@ class Router:
         self.run = opened.run
         self.max_concurrency = MAX_CONCURRENCY
         self.run.query(QUEUE_SCHEMA)
+        self._allow_scoring_state()
         self.run.query("UPDATE queue SET state = 'queued', started_at = NULL WHERE state = 'running'")
         self.concurrency = self._clamp(concurrency or self.run.get_meta("router:concurrency", EXPLORE_CONCURRENCY))
         self.paused = bool(self.run.get_meta("router:paused", False))
         self.pause_reason: str | None = None
         self._cond = threading.Condition()
         self._running: dict[str, tuple[threading.Event, threading.Thread, AgentSettings]] = {}
+        self._scoring: dict[str, threading.Thread] = {}
         self._requeue: set[str] = set()
         self._listeners: list[Callable[[dict], None]] = []
         self._shapes: dict[str, list] = {}
         self._closing = False
         self._dispatcher = threading.Thread(target=self._dispatch, name="router", daemon=True)
 
+    def _allow_scoring_state(self) -> None:
+        sql = self.run.query("SELECT sql FROM sqlite_master WHERE name = 'queue'")[0]["sql"]
+        if "'scoring'" in sql:
+            return
+        with self.run.transaction() as c:
+            c.execute("ALTER TABLE queue RENAME TO queue_old")
+            c.execute(QUEUE_SCHEMA)
+            c.execute("INSERT INTO queue SELECT * FROM queue_old")
+            c.execute("DROP TABLE queue_old")
+
     def _clamp(self, n: int) -> int:
         return max(1, min(int(n), self.max_concurrency))
 
     def start(self) -> None:
+        with self._cond:
+            for r in self.run.query("SELECT stop_id FROM queue WHERE state = 'scoring'"):
+                self._start_scoring(r["stop_id"], self.ctx.agents)
         self._dispatcher.start()
 
     def close(self) -> None:
@@ -91,8 +109,11 @@ class Router:
                 cancel.set()
             threads = [t for _, t, _ in self._running.values()]
             self._cond.notify_all()
+            scoring = list(self._scoring.values())
         for t in threads:
             t.join()
+        for t in scoring:
+            t.join(timeout=3)
         self._dispatcher.join(timeout=5)
 
     def subscribe(self, listener: Callable[[dict], None]) -> None:
@@ -147,17 +168,24 @@ class Router:
     def remove(self, stop_ids: list[str]) -> int:
         with self._cond:
             with self.run.transaction() as c:
-                n = sum(c.execute("DELETE FROM queue WHERE stop_id = ? AND state != 'running'", (i,)).rowcount
+                n = sum(c.execute("DELETE FROM queue WHERE stop_id = ? AND state NOT IN ('running', 'scoring')", (i,)).rowcount
                         for i in stop_ids)
         self._emit({"type": "queue"})
         return n
 
     def retry(self, stop_ids: list[str]) -> int:
         with self._cond:
+            failed = {r["stop_id"] for r in self.run.query("SELECT stop_id FROM queue WHERE state = 'failed'")}
+            rescore = [i for i in stop_ids if i in failed and i not in self._scoring and self._score_failed(i)]
             with self.run.transaction() as c:
                 n = sum(c.execute("UPDATE queue SET state = 'queued', reason = NULL, finished_at = NULL "
                                   "WHERE stop_id = ? AND state IN ('failed', 'cancelled')", (i,)).rowcount
-                        for i in stop_ids)
+                        for i in stop_ids if i not in rescore)
+                for i in rescore:
+                    n += c.execute("UPDATE queue SET state = 'scoring', reason = NULL, finished_at = NULL, "
+                                   "started_at = ? WHERE stop_id = ?", (utc_now(), i)).rowcount
+            for i in rescore:
+                self._start_scoring(i, self.ctx.agents)
             self._cond.notify_all()
         self._emit({"type": "queue"})
         return n
@@ -274,6 +302,46 @@ class Router:
             self._shapes.update(load_shapes(self.opened.paths.gtfs, missing))
         return {k: self._shapes[k] for k in wanted if k in self._shapes}
 
+    def _scorable(self, stop_id: str) -> bool:
+        return bool(self.run.query("SELECT 1 FROM explorations WHERE stop_id = ? AND status = 'found' "
+                                   "AND stop_photos != '[]'", (stop_id,)))
+
+    def _score_failed(self, stop_id: str) -> bool:
+        reason = self.run.query("SELECT reason FROM queue WHERE stop_id = ?", (stop_id,))[0]["reason"] or ""
+        return reason.startswith(SCORE_FAILED) and self._scorable(stop_id)
+
+    def _start_scoring(self, stop_id: str, agents: AgentSettings) -> None:
+        thread = threading.Thread(target=self._score_work, args=(stop_id, agents), name=f"score-{stop_id}",
+                                  daemon=True)
+        self._scoring[stop_id] = thread
+        thread.start()
+
+    def _score_work(self, stop_id: str, agents: AgentSettings) -> None:
+        reason = None
+        try:
+            spec = agents.spec("scorer")
+            stamp = score_stamp(self.run, spec, self.opened.seq)
+            self.run.forget("score", [stop_id])
+            score_stop(self.run, make_scorer(spec), stop_id, stamp)
+        except (ScorerError, OSError, ValueError, KeyError, RuntimeError) as error:
+            logger.error("Scoring %s failed: %s", stop_id, error)
+            reason = f"{SCORE_FAILED}: {error}"
+        except Exception as error:
+            logger.exception("Scoring %s crashed", stop_id)
+            reason = f"{SCORE_FAILED}: {error}"
+        with self._cond:
+            self._scoring.pop(stop_id, None)
+            if reason is None:
+                self.run.query("DELETE FROM queue WHERE stop_id = ?", (stop_id,))
+            elif self._closing:
+                self.run.query("UPDATE queue SET state = 'scoring' WHERE stop_id = ?", (stop_id,))
+            else:
+                self.run.query("UPDATE queue SET state = 'failed', finished_at = ?, reason = ? WHERE stop_id = ?",
+                               (utc_now(), reason, stop_id))
+            self._cond.notify_all()
+        logger.info("%s: %s", stop_id, "scored" if reason is None else reason)
+        self._emit({"type": "finished", "stop_id": stop_id, "status": "scored" if reason is None else "score_failed"})
+
     def _work(self, stop_id: str, cancel: threading.Event, agents: AgentSettings) -> None:
         status, reason = "crashed", None
         try:
@@ -286,7 +354,11 @@ class Router:
             self._running.pop(stop_id, None)
             requeue = stop_id in self._requeue
             self._requeue.discard(stop_id)
-            if status in STORED:
+            if status == "found" and not requeue and self._scorable(stop_id):
+                self.run.query("UPDATE queue SET state = 'scoring', finished_at = NULL, reason = NULL "
+                               "WHERE stop_id = ?", (stop_id,))
+                self._start_scoring(stop_id, agents)
+            elif status in STORED:
                 self.run.query("DELETE FROM queue WHERE stop_id = ?", (stop_id,))
             elif requeue or (self.ctx.stop_event.is_set() and not cancel.is_set()):
                 self.run.query("UPDATE queue SET state = 'queued', started_at = NULL WHERE stop_id = ?", (stop_id,))

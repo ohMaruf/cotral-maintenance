@@ -18,7 +18,11 @@ WIDTHS = {"name": 34, "review_reason": 46, "missing": 24, "position": 44, "found
 
 
 def score(value: float | None) -> int | None:
-    return None if value is None else round(value * 100)
+    return None if value is None else round(value * L.TOP_SCORE)
+
+
+def element_grade(value: float | None) -> int | None:
+    return None if value is None else round(value * L.TOP_GRADE)
 
 
 def level(points: int | None) -> str | None:
@@ -46,11 +50,11 @@ def street_view_link(d: dict) -> str:
 def element(d: dict, name: str) -> int | str | None:
     if name in ("shelter", "seating") and d.get(f"has_{name}") is not None and d[f"has_{name}"] < 0.5:
         return L.MISSING_ELEMENT
-    return score(d.get(name))
+    return element_grade(d.get(name))
 
 
-def grade(value: int | str | None) -> int | str | None:
-    return round(value / 25) if isinstance(value, int) else value
+def grade_level(grade: int) -> str:
+    return L.GRADE_NAMES[grade]
 
 
 def ranking_row(d: dict) -> dict:
@@ -58,7 +62,7 @@ def ranking_row(d: dict) -> dict:
     points = score(d.get("condition"))
     return {
         "rank": d.get("rank"), "stop_id": d["stop_id"], "name": d["name"], "condition": points,
-        "level": level(points), **{k: grade(element(d, k)) for k in ELEMENT_COLUMNS},
+        "level": level(points), **{k: element(d, k) for k in ELEMENT_COLUMNS},
         "missing": ", ".join(L.MISSING_NAMES[m] for m in d["missing"].split(";")) if d.get("missing") else None,
         "needs_review": L.YES if d["needs_review"] else L.NO, "review_reason": d["review_reason"] or None,
         "lat": round(lat, 6), "lon": round(lon, 6), "position": L.POSITION_FOUND if found else L.POSITION_ESTIMATED,

@@ -178,10 +178,10 @@ def test_detail_summary_has_the_score_in_words(view_client, run):
                    "shelter": None, "has_seating": 1.0, "seating": 0.3, "waiting_area": 0.9, "accessibility": 0.5,
                    "has_lamp": 1.0, "stop_visible": 1.0, "answers": {}, "seconds": 1.0})
     score = view_client.get(f"/api/stops/{EXPLORED}").json()["summary"]["score"]
-    assert (score["condition"], score["level"]) == (80, "Good")
+    assert (score["condition"], score["level"]) == (16, "Good")
     by_key = {e["key"]: e for e in score["elements"]}
     assert by_key["shelter"]["absent"] is True
-    assert (by_key["seating"]["points"], by_key["seating"]["level"]) == (30, "Poor")
+    assert (by_key["seating"]["points"], by_key["seating"]["level"]) == (1, "Poor")
     assert score["missing"] == ["Shelter"]
 
 

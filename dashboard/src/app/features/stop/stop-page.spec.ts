@@ -57,11 +57,11 @@ function detail(over: Partial<StopDetail>): StopDetail {
       maps_url: 'https://maps.example/m',
       street_view_url: 'https://maps.example/sv',
       score: {
-        condition: 40,
+        condition: 8,
         level: 'Poor',
         elements: [
           { key: 'shelter', label: 'Shelter', points: null, level: null, absent: true },
-          { key: 'seating', label: 'Seating', points: 30, level: 'Poor', absent: false },
+          { key: 'seating', label: 'Seating', points: 1, level: 'Poor', absent: false },
         ],
         missing: ['Shelter'],
         needs_review: false,
@@ -122,9 +122,8 @@ describe('StopPage', () => {
     const lamp = el().querySelectorAll('app-condition-card li')[2];
     expect(lamp.textContent).toContain('Street lamp');
     expect(lamp.textContent).toContain('Present');
-    expect(lamp.textContent).not.toContain('/ 4');
-    expect(text).toContain('Each part is worth 33 points');
-    expect(lamp.textContent?.replace(/\s+/g, ' ')).toContain('33 / 33');
+    expect(lamp.textContent?.replace(/\s+/g, ' ')).toContain('4 / 4');
+    expect(text).toContain('out of 20');
     expect(text).toContain('Poor');
     const links = Array.from(el().querySelectorAll<HTMLAnchorElement>('.links a'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual([

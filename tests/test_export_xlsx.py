@@ -65,7 +65,7 @@ def test_ranking_worst_first_then_review(run):
 def test_scores_are_readable(run):
     _, _, data = sheet(run)
     worst = data[0]
-    assert worst[L.RANKING_HEADERS["condition"]].value == 20
+    assert worst[L.RANKING_HEADERS["condition"]].value == 4
     assert worst[L.RANKING_HEADERS["level"]].value == "Very poor"
     assert worst[L.RANKING_HEADERS["shelter"]].value == L.MISSING_ELEMENT
     assert worst[L.RANKING_HEADERS["seating"]].value == 3

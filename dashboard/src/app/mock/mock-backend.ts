@@ -347,17 +347,17 @@ export class MockBackend {
     return [...this.explored.values()].map(({ summary: e }) => {
       const random = rng(seedOf(e.stop_id));
       const scored = e.status === 'found' && random() > 0.15;
-      const condition = scored ? Math.round(5 + random() * 90) : null;
+      const condition = scored ? Math.round(1 + random() * 18) : null;
       const level =
         condition === null
           ? null
-          : condition < 25
+          : condition < 5
             ? 'Very poor'
-            : condition < 45
+            : condition < 9
               ? 'Poor'
-              : condition < 65
+              : condition < 13
                 ? 'Fair'
-                : condition < 85
+                : condition < 17
                   ? 'Good'
                   : 'Very good';
       const unseen = scored && random() > 0.9;

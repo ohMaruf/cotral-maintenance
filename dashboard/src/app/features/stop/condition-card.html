@@ -3,7 +3,7 @@
     <h2 id="condition-title">Condition of the stop <app-score-info /></h2>
     <p class="figure">
       <span class="points">{{ score().condition }}</span>
-      <span class="of">out of 100</span>
+      <span class="of">out of {{ topScore }}</span>
     </p>
     <p class="level">{{ score().level }}</p>
   </div>
@@ -11,19 +11,19 @@
   <div class="breakdown">
     <p class="scale" aria-hidden="true">
       <span>0</span>
-      <span>Each part is worth {{ worth() }} points</span>
-      <span>100</span>
+      <span>Each part is scored 0 to {{ topGrade }}</span>
+      <span>{{ topScore }}</span>
     </p>
     <ul class="parts" [style.--count]="parts().length">
-      @for (p of parts(); track p.key; let i = $index) {
+      @for (p of parts(); track p.key) {
         <li [attr.data-tone]="p.tone" [class.missing]="p.missing">
           <span class="slot" aria-hidden="true">
-            <span class="fill" [style.transform]="'scaleX(' + p.fill + ')'"></span>
+            <span class="fill" [style.transform]="'scaleX(' + p.grade / topGrade + ')'"></span>
           </span>
           <span class="name">{{ p.label }}</span>
           <span class="pts">
-            <span class="got">{{ points()[i] }}</span>
-            <span class="max"> / {{ worth() }}</span>
+            <span class="got">{{ p.grade }}</span>
+            <span class="max"> / {{ topGrade }}</span>
           </span>
           <span class="word">{{ p.word }}</span>
         </li>

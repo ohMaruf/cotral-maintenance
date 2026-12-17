@@ -38,7 +38,7 @@ let next = 0;
       </dl>
       <p class="foot">
         The AI answers each on a 0 to 4 scale. The overall score is their average, shown from 0 to
-        100.
+        20.
       </p>
     </div>
   `,

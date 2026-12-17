@@ -5,7 +5,7 @@ RANKING_HEADERS = {
     "rank": "Rank (1 = worst)",
     "stop_id": "Stop ID",
     "name": "Stop name",
-    "condition": "Overall condition (0-100)",
+    "condition": "Overall condition (0-20)",
     "level": "Condition level",
     "shelter": "Shelter (0-4)",
     "seating": "Seating (0-4)",
@@ -47,7 +47,10 @@ TECHNICAL_HEADERS = {
     "score_version": "Score version",
 }
 
-LEVELS = ((25, "Very poor"), (45, "Poor"), (65, "Fair"), (85, "Good"), (101, "Very good"))
+TOP_SCORE = 20
+TOP_GRADE = 4
+LEVELS = ((5, "Very poor"), (9, "Poor"), (13, "Fair"), (17, "Good"), (21, "Very good"))
+GRADE_NAMES = ("Very poor", "Poor", "Fair", "Good", "Very good")
 ELEMENT_NAMES = {"shelter": "Shelter", "seating": "Seating", "waiting_area": "Waiting area",
                  "accessibility": "Accessibility"}
 MISSING_ELEMENT = "Missing"

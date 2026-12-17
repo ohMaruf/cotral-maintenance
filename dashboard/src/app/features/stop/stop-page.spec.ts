@@ -124,6 +124,7 @@ describe('StopPage', () => {
     expect(lamp.textContent).toContain('Present');
     expect(lamp.textContent).not.toContain('/ 4');
     expect(text).toContain('Each part is worth 33 points');
+    expect(lamp.textContent?.replace(/\s+/g, ' ')).toContain('33 / 33');
     expect(text).toContain('Poor');
     const links = Array.from(el().querySelectorAll<HTMLAnchorElement>('.links a'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual([

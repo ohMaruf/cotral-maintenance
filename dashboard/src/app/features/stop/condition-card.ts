@@ -32,13 +32,12 @@ export class ConditionCard {
     for (const e of s.elements) {
       if (e.absent) parts.push(missingPart(e.key, e.label));
       else if (e.points !== null && e.level !== null) {
-        const grade = Math.round(e.points / 25);
         parts.push({
           key: e.key,
           label: e.label,
           missing: false,
           fill: e.points / 100,
-          word: `${e.level} · ${grade} of 4`,
+          word: e.level,
           tone: levelTone(e.level),
         });
       }
@@ -52,6 +51,19 @@ export class ConditionCard {
   });
 
   protected readonly worth = computed(() => Math.round(100 / this.parts().length));
+
+  protected readonly points = computed(() => {
+    const parts = this.parts();
+    const exact = parts.map((p) => (p.fill * 100) / parts.length);
+    const points = exact.map(Math.floor);
+    const short = this.score().condition - points.reduce((a, b) => a + b, 0);
+    exact
+      .map((x, i) => ({ i, rest: x - points[i] }))
+      .sort((a, b) => b.rest - a.rest)
+      .slice(0, Math.max(0, short))
+      .forEach(({ i }) => points[i]++);
+    return points;
+  });
 
   protected readonly unrated = computed(() => {
     const names = this.score()

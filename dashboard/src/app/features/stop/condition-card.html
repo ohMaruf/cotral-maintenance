@@ -15,12 +15,16 @@
       <span>100</span>
     </p>
     <ul class="parts" [style.--count]="parts().length">
-      @for (p of parts(); track p.key) {
+      @for (p of parts(); track p.key; let i = $index) {
         <li [attr.data-tone]="p.tone" [class.missing]="p.missing">
           <span class="slot" aria-hidden="true">
             <span class="fill" [style.transform]="'scaleX(' + p.fill + ')'"></span>
           </span>
           <span class="name">{{ p.label }}</span>
+          <span class="pts">
+            <span class="got">{{ points()[i] }}</span>
+            <span class="max"> / {{ worth() }}</span>
+          </span>
           <span class="word">{{ p.word }}</span>
         </li>
       }

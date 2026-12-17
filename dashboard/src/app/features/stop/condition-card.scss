@@ -74,6 +74,7 @@ h2 {
 
   li {
     display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: 14px auto auto;
     align-content: start;
     min-width: 0;
@@ -81,6 +82,7 @@ h2 {
 }
 
 .slot {
+  grid-column: 1 / -1;
   position: relative;
   overflow: hidden;
   border-radius: 3px;
@@ -111,7 +113,23 @@ h2 {
   line-height: 1.3;
 }
 
+.pts {
+  margin-top: 12px;
+  padding-right: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.got {
+  font-weight: 600;
+}
+
+.max {
+  color: var(--ink-3);
+}
+
 .word {
+  grid-column: 1 / -1;
   padding-right: 8px;
   font-size: 13px;
   line-height: 1.4;
@@ -152,26 +170,33 @@ h2 {
     row-gap: 14px;
 
     li {
-      grid-template-columns: 1fr auto;
+      grid-template-columns: minmax(0, 1fr) auto auto;
       grid-template-rows: auto 10px;
       column-gap: 12px;
     }
   }
 
   .slot {
-    grid-column: 1 / -1;
     grid-row: 2;
     margin-top: 6px;
   }
 
   .name,
-  .word {
+  .word,
+  .pts {
     grid-row: 1;
     margin-top: 0;
     padding-right: 0;
   }
 
   .word {
+    grid-column: 2;
+    text-align: right;
+  }
+
+  .pts {
+    grid-column: 3;
+    min-width: 52px;
     text-align: right;
   }
 }

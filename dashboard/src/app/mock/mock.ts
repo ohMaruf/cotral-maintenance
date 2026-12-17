@@ -21,7 +21,7 @@ export const mockInterceptor: HttpInterceptorFn = (req, next) => {
     query,
     (req.body ?? {}) as Record<string, unknown>,
   );
-  const wait = response.delay ?? 120;
+  const wait = response.delay ?? (req.method === 'GET' ? 120 : 700);
   const result: Observable<HttpEvent<unknown>> =
     response.status >= 400
       ? throwError(

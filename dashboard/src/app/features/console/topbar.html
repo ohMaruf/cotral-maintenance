@@ -65,10 +65,21 @@
         </div>
       </dl>
 
-      <a class="btn primary" href="/api/results.xlsx" download>
-        <svg lucideFileSpreadsheet size="14" aria-hidden="true"></svg>
-        Export to Excel
-      </a>
+      <button
+        type="button"
+        class="btn primary"
+        [attr.aria-busy]="exporting()"
+        [attr.aria-disabled]="exporting()"
+        (click)="export()"
+      >
+        @if (exporting()) {
+          <svg lucideLoaderCircle size="14" class="spin" aria-hidden="true"></svg>
+          Making the file
+        } @else {
+          <svg lucideFileSpreadsheet size="14" aria-hidden="true"></svg>
+          Export to Excel
+        }
+      </button>
 
       @if (s.router) {
         <div class="stepper" role="group" aria-label="Concurrency">
@@ -101,6 +112,7 @@
         <button
           type="button"
           class="btn"
+          [attr.aria-busy]="store.pausing()"
           (click)="store.togglePause()"
           [attr.aria-keyshortcuts]="'p'"
         >

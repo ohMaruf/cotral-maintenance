@@ -143,6 +143,18 @@ describe('DashboardStore', () => {
     expect(store.state()?.paused).toBe(false);
   });
 
+  it('shows the pause at once, ignores a second press, and rolls back on failure', async () => {
+    flushStart();
+    const done = store.togglePause();
+    expect(store.state()?.paused).toBe(true);
+    expect(store.pausing()).toBe(true);
+    await store.togglePause();
+    http.expectOne('/api/control/pause').flush('x', { status: 500, statusText: 'Server Error' });
+    await done;
+    expect(store.state()?.paused).toBe(false);
+    expect(store.pausing()).toBe(false);
+  });
+
   it('returns the add report and reloads the queue', async () => {
     flushStart();
     const done = store.add('f1', false);

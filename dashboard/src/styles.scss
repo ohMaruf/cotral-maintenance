@@ -411,3 +411,19 @@ textarea.field {
   border: 1.5px solid var(--select);
   background: color-mix(in srgb, var(--select) 14%, transparent);
 }
+
+.spin {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 2.4s;
+  }
+}

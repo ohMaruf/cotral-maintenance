@@ -113,6 +113,8 @@ export class MockBackend {
     if (method === 'GET' && path === '/api/settings/clis')
       return { ...ok(mockCliStatus()), delay: query.get('refresh') === 'true' ? 1500 : 150 };
     if (method === 'PUT' && path === '/api/settings') return this.saveSettings(body);
+    if (method === 'GET' && path === '/api/results.xlsx')
+      return { status: 200, body: new Blob(['mock']), delay: 1500 };
     if (method === 'GET' && path === '/api/running') return ok(this.runningStops());
     if (method === 'GET' && path === '/api/explorations') return ok(this.explorations(query));
     if (method === 'GET' && path === '/api/stops')

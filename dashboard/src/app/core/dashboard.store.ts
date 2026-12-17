@@ -26,6 +26,7 @@ export class DashboardStore {
   readonly queue = signal<QueueItem[]>([]);
   readonly running = signal<RunningStop[]>([]);
   readonly explorations = signal<ExplorationSummary[]>([]);
+  readonly pausing = signal(false);
   readonly connection = this.sse.connection;
   readonly stopChanged = new Subject<string>();
   readonly finished = new Subject<FinishedEvent>();
@@ -97,17 +98,28 @@ export class DashboardStore {
   }
 
   async pause(): Promise<void> {
-    await this.mutate(this.api.pause(), (s) => this.state.set(s));
+    await this.setPaused(true);
   }
 
   async resume(): Promise<void> {
-    await this.mutate(this.api.resume(), (s) => this.state.set(s));
+    await this.setPaused(false);
   }
 
   async togglePause(): Promise<void> {
     if (!this.controllable()) return;
-    if (this.state()?.paused) await this.resume();
-    else await this.pause();
+    await this.setPaused(!this.state()?.paused);
+  }
+
+  private async setPaused(paused: boolean): Promise<void> {
+    const before = this.state();
+    if (!before || this.pausing()) return;
+    this.pausing.set(true);
+    this.state.set({ ...before, paused, pause_reason: null });
+    const ok = await this.mutate(paused ? this.api.pause() : this.api.resume(), (s) =>
+      this.state.set(s),
+    );
+    if (!ok) this.state.set(before);
+    this.pausing.set(false);
   }
 
   async setConcurrency(value: number): Promise<void> {

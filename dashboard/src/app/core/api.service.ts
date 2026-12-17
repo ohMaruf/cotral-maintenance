@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
@@ -94,6 +94,10 @@ export class ApiService {
 
   setConcurrency(concurrency: number): Observable<RouterState> {
     return this.http.put<RouterState>('/api/control/concurrency', { concurrency });
+  }
+
+  exportExcel(): Observable<HttpResponse<Blob>> {
+    return this.http.get('/api/results.xlsx', { responseType: 'blob', observe: 'response' });
   }
 
   settings(): Observable<SettingsView> {

@@ -183,29 +183,7 @@
                   </td>
                   <td>
                     @if (r.status === 'found') {
-                      <span class="amenities">
-                        @for (a of amenities; track a.key) {
-                          @let state = amenityState(r, a);
-                          <span
-                            [class]="'amenity ' + state"
-                            role="img"
-                            [attr.aria-label]="amenityLabel(state, a)"
-                            [title]="amenityLabel(state, a)"
-                          >
-                            @switch (a.key) {
-                              @case ('shelter') {
-                                <svg lucideUmbrella size="16" aria-hidden="true"></svg>
-                              }
-                              @case ('seating') {
-                                <svg lucideArmchair size="16" aria-hidden="true"></svg>
-                              }
-                              @case ('lamp') {
-                                <svg lucideLampFloor size="16" aria-hidden="true"></svg>
-                              }
-                            }
-                          </span>
-                        }
-                      </span>
+                      <app-amenity-icons [missing]="r.missing" [known]="r.condition !== null" />
                     } @else {
                       <span class="muted">–</span>
                     }

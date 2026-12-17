@@ -8,9 +8,6 @@ import {
   LucideFileSpreadsheet,
   LucideLoaderCircle,
   LucideSearch,
-  LucideArmchair,
-  LucideLampFloor,
-  LucideUmbrella,
 } from '@lucide/angular';
 import { ApiService, errorMessage } from '../../core/api.service';
 import { ResultRow } from '../../core/api.types';
@@ -22,8 +19,6 @@ import {
   DEFAULT_VIEW,
   AMENITIES,
   ResultsView,
-  amenityLabel,
-  amenityState,
   SortKey,
   STATUSES,
   filterResults,
@@ -35,6 +30,7 @@ import {
   viewFromQuery,
   viewToQuery,
 } from '../../core/results-view';
+import { AmenityIcons } from '../../shared/amenity-icons';
 import { Stat, StatCards } from '../../shared/stat-cards';
 
 @Component({
@@ -43,15 +39,13 @@ import { Stat, StatCards } from '../../shared/stat-cards';
   imports: [
     RouterLink,
     StatCards,
-    LucideArmchair,
+    AmenityIcons,
     LucideArrowDown,
     LucideArrowLeft,
     LucideArrowUp,
     LucideFileSpreadsheet,
-    LucideLampFloor,
     LucideLoaderCircle,
     LucideSearch,
-    LucideUmbrella,
   ],
   templateUrl: './results-page.html',
   styleUrl: './results-page.scss',
@@ -113,8 +107,6 @@ export class ResultsPage {
   }
 
   protected readonly amenities = AMENITIES;
-  protected readonly amenityState = amenityState;
-  protected readonly amenityLabel = amenityLabel;
 
   protected setMissing(value: string): void {
     this.update({ missing: AMENITIES.find((a) => a.key === value)?.key ?? null });

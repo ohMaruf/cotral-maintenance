@@ -182,10 +182,24 @@ h3 {
     overflow-wrap: anywhere;
   }
 
-  .coords {
+  .coords-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .copy {
+    font-family: var(--font-sans);
+    font-weight: 500;
+  }
+
+  .sub {
     display: block;
-    margin-top: 2px;
-    font-size: 12.5px;
+    margin-top: 4px;
+    font-size: 13px;
   }
 }
 
@@ -251,7 +265,11 @@ h3 {
     color: var(--level);
   }
 
-  .missing,
+  .at-stop {
+    display: block;
+    margin-top: 14px;
+  }
+
   .review {
     margin-top: 12px;
     color: var(--ink-2);

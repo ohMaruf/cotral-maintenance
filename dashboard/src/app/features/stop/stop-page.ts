@@ -36,6 +36,7 @@ import { StatusBadge } from '../../shared/status-badge';
 import { PhotoViewer } from './photo-viewer';
 import { Timeline } from './timeline';
 
+import { AmenityIcons } from '../../shared/amenity-icons';
 @Component({
   selector: 'app-stop-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -43,6 +44,7 @@ import { Timeline } from './timeline';
     DecimalPipe,
     RouterLink,
     StatusBadge,
+    AmenityIcons,
     PhotoViewer,
     Timeline,
     LucideArrowLeft,
@@ -75,6 +77,14 @@ export class StopPage {
   protected readonly requeue = signal(false);
   protected readonly busy = signal(false);
   protected readonly techOpen = signal(false);
+  protected readonly copied = signal(false);
+
+  protected copy(text: string): void {
+    void navigator.clipboard?.writeText(text).then(() => {
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 1500);
+    });
+  }
 
   private loadedId: string | null = null;
   private inFlight = false;

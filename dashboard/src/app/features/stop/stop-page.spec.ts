@@ -112,10 +112,13 @@ describe('StopPage', () => {
   it('shows the facts, the links and the score in plain words', () => {
     load(detail({}));
     const text = el().textContent ?? '';
-    expect(text).toContain('from where the timetable puts it');
+    expect(text).toContain('41.900000, ');
+    expect(text).toContain('from the timetable position');
     expect(text).toContain('NF 3297');
     expect(text).toContain('July 2025');
-    expect(text).toContain('Missing at the stop: Shelter');
+    expect(el().querySelector('app-amenity-icons .amenity.missing')?.textContent).toContain(
+      'Shelter',
+    );
     expect(text).toContain('Poor');
     const links = Array.from(el().querySelectorAll<HTMLAnchorElement>('.links a'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual([

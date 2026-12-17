@@ -147,13 +147,22 @@
               <div>
                 <dt>Where it is</dt>
                 <dd>
-                  @if (offset(); as off) {
-                    {{ off }} from where the timetable puts it
-                  } @else {
-                    At the timetable position
-                  }
-                  <span class="coords mono muted">
-                    {{ d.outcome.lat.toFixed(5) }}, {{ d.outcome.lon.toFixed(5) }}
+                  <span class="coords-main mono">
+                    {{ d.outcome.lat.toFixed(6) }}, {{ d.outcome.lon.toFixed(6) }}
+                    <button
+                      type="button"
+                      class="btn small copy"
+                      (click)="copy(d.outcome.lat.toFixed(6) + ', ' + d.outcome.lon.toFixed(6))"
+                    >
+                      {{ copied() ? 'Copied' : 'Copy' }}
+                    </button>
+                  </span>
+                  <span class="sub muted">
+                    @if (offset(); as off) {
+                      {{ off }} from the timetable position
+                    } @else {
+                      At the timetable position
+                    }
                   </span>
                 </dd>
               </div>
@@ -161,10 +170,19 @@
               <div>
                 <dt>Where it is</dt>
                 <dd>
-                  Estimated from the timetable, it can be up to 500 m off
-                  <span class="coords mono muted">
-                    {{ d.gtfs_lat.toFixed(5) }}, {{ d.gtfs_lon.toFixed(5) }}
+                  <span class="coords-main mono">
+                    {{ d.gtfs_lat.toFixed(6) }}, {{ d.gtfs_lon.toFixed(6) }}
+                    <button
+                      type="button"
+                      class="btn small copy"
+                      (click)="copy(d.gtfs_lat.toFixed(6) + ', ' + d.gtfs_lon.toFixed(6))"
+                    >
+                      {{ copied() ? 'Copied' : 'Copy' }}
+                    </button>
                   </span>
+                  <span class="sub muted"
+                    >Estimated from the timetable, it can be up to 500 m off</span
+                  >
                 </dd>
               </div>
             }
@@ -208,9 +226,7 @@
               <span class="of">out of 100</span>
               <span class="level">{{ sc.level }}</span>
             </p>
-            @if (sc.missing.length > 0) {
-              <p class="missing">Missing at the stop: {{ sc.missing.join(', ') }}</p>
-            }
+            <app-amenity-icons class="at-stop" [missing]="sc.missing" [labelled]="true" />
             @if (sc.needs_review) {
               <p class="review" role="note">Check this one by hand: {{ sc.review_reason }}</p>
             }

@@ -160,6 +160,31 @@ class Outcome(BaseModel):
     plate_text: str | None = None
 
 
+class ElementScore(BaseModel):
+    key: str
+    label: str
+    points: int | None
+    level: str | None
+    absent: bool
+
+
+class StopScore(BaseModel):
+    condition: int
+    level: str
+    elements: list[ElementScore]
+    missing: list[str]
+    needs_review: bool
+    review_reason: str | None
+
+
+class StopSummary(BaseModel):
+    scan_date: str | None
+    position_exact: bool
+    maps_url: str
+    street_view_url: str
+    score: StopScore | None
+
+
 class StopDetail(BaseModel):
     stop_id: str
     name: str
@@ -174,6 +199,7 @@ class StopDetail(BaseModel):
     events: list[AgentEvent]
     aerial_url: str | None
     map_urls: list[str]
+    summary: StopSummary | None = None
 
 
 class StopHit(BaseModel):

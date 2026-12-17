@@ -22,6 +22,7 @@ from .schemas import (
     AddReport, AgentSettings, Capture, CliOption, CliStatus, Counts, ExplorationSummary, ModelOption, Photo,
     QueueItem, RouterState, RunningStop, SettingsView, StartPosition, StopDetail, StopHit, TurnLimits,
 )
+from .summary import stop_summary
 from .transcript import events_of, parse_lines, turn_count
 
 if TYPE_CHECKING:
@@ -197,6 +198,7 @@ class Service:
         start = self.run.start(stop_id)
         base = dict(
             stop_id=stop_id, name=name, gtfs_lat=gtfs_lat, gtfs_lon=gtfs_lon, queue=item, live=live, result=result,
+            summary=stop_summary(self.run, stop_id),
             start=StartPosition(source=start["source"], lat=start["lat"], lon=start["lon"]) if start else None)
         if live:
             return StopDetail(**base, **self._live_parts(stop_id, snapshot))

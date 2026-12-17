@@ -48,6 +48,8 @@ TECHNICAL_HEADERS = {
 }
 
 LEVELS = ((25, "Very poor"), (45, "Poor"), (65, "Fair"), (85, "Good"), (101, "Very good"))
+ELEMENT_NAMES = {"shelter": "Shelter", "seating": "Seating", "waiting_area": "Waiting area",
+                 "accessibility": "Accessibility"}
 MISSING_ELEMENT = "Missing"
 MISSING_NAMES = {"shelter": "Shelter", "seating": "Seating", "lamp": "Street lamp"}
 YES = "Yes"

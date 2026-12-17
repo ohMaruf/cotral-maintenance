@@ -161,3 +161,30 @@ def test_frontend_fallback(run, view_service, tmp_path):
         assert client.get("/api/nothing").status_code == 404
     with TestClient(create_app(lambda: nullcontext(view_service), tmp_path / "missing")) as client:
         assert client.get("/").status_code == 404
+
+
+def test_detail_summary_has_links_and_no_score_before_scoring(view_client, run):
+    store_exploration(run)
+    summary = view_client.get(f"/api/stops/{EXPLORED}").json()["summary"]
+    assert summary["position_exact"] is True
+    assert summary["score"] is None
+    assert "query=41.950000,12.500000" in summary["maps_url"]
+    assert "pano" in summary["street_view_url"]
+
+
+def test_detail_summary_has_the_score_in_words(view_client, run):
+    store_exploration(run)
+    run.put_score({"stop_id": EXPLORED, "photos": [], "scorer": {"model": "s"}, "condition": 0.8, "has_shelter": 0.1,
+                   "shelter": None, "has_seating": 1.0, "seating": 0.3, "waiting_area": 0.9, "accessibility": 0.5,
+                   "has_lamp": 1.0, "stop_visible": 1.0, "answers": {}, "seconds": 1.0})
+    score = view_client.get(f"/api/stops/{EXPLORED}").json()["summary"]["score"]
+    assert (score["condition"], score["level"]) == (80, "Good")
+    by_key = {e["key"]: e for e in score["elements"]}
+    assert by_key["shelter"]["absent"] is True
+    assert (by_key["seating"]["points"], by_key["seating"]["level"]) == (30, "Poor")
+    assert score["missing"] == ["Shelter"]
+
+
+def test_unexplored_stop_summary_estimates_from_gtfs(view_client):
+    summary = view_client.get("/api/stops/s1").json()["summary"]
+    assert summary["position_exact"] is False and summary["score"] is None

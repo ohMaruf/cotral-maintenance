@@ -16,7 +16,7 @@ COLUMNS = ("rank", "stop_id", "name", "needs_review", "review_reason", *SCORE_CO
            "scorer_model", "ingest_version", "explore_version", "score_version")
 
 
-def rows(run: RunStore) -> list[dict]:
+def rows(run: RunStore, stop_id: str | None = None) -> list[dict]:
     out = []
     for r in run.query("""
         SELECT s.stop_id, s.name, s.gtfs_lat, s.gtfs_lon, st.source AS start_source, st.lat AS start_lat,
@@ -25,7 +25,8 @@ def rows(run: RunStore) -> list[dict]:
                e.version AS explore_version, sc.version AS score_version,
                """ + ", ".join(f"sc.{c}" for c in SCORE_COLUMNS) + """
         FROM stops s LEFT JOIN starts st USING (stop_id) LEFT JOIN explorations e USING (stop_id)
-        LEFT JOIN scores sc USING (stop_id) ORDER BY s.position"""):
+        LEFT JOIN scores sc USING (stop_id) WHERE (? IS NULL OR s.stop_id = ?) ORDER BY s.position""",
+                       (stop_id, stop_id)):
         d = dict(r)
         photos = json.loads(d.pop("stop_photos") or "[]")
         d["stop_photos"] = ";".join(str(media_path(run.root, p).relative_to(run.root)) for p in photos)

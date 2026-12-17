@@ -36,8 +36,8 @@ other tools and no other source of information.
   from both sides for you; the state lists the corners still not examined: sweep towards them.
 
 # How you look
-Two budgets: 20 wide images for looking broadly (the two opening ones and the harness's corner views included),
-and 60 tiles for close views (a zoom or look_from costs about 2-4). Marking, the map and other scans are free.
+One budget: 20 wide images for looking broadly (the opening ones and the harness's corner views included). Close
+views (zoom, look_from), marking, the map and other scans do not use it.
 - POINTS on photos (zoom, mark_*) are x, y on a 0-1000 grid over the photo: (0, 0) top left, (1000, 1000)
   bottom right, (500, 500) the centre, whatever the photo's size.
 - sweep(at_m) is how you look broadly: one wide photo (fov 110; fov 75 when the panorama is across the road from

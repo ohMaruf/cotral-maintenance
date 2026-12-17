@@ -70,14 +70,8 @@ def out_and_back_world() -> World:
 
 
 class FakeTiles:
-    """Every narrow view needs 3 tiles of its own (keyed by panorama and rounded heading); one framing nudge."""
-
     def __init__(self):
         self.rendered = []
-
-    def plan(self, pano_id, heading, pitch, fov, width, height, paid):
-        tiles = {(pano_id, round(heading), i) for i in range(3)}
-        return heading + 1.0, pitch, tiles - set(paid)
 
     def render(self, pano_id, heading, pitch, fov, width, height):
         self.rendered.append((pano_id, heading, pitch, fov, width, height))
@@ -179,7 +173,7 @@ def test_begin_takes_two_outward_sweeps_from_the_start(session):
         assert session._camera(behind).column_of(session.world.path.sidewalk(-a)) is not None
     assert all(p.fov == SWEEP_FOV for p in (ahead, behind))
     assert session.fetched[0][4:] == IMAGE_SIZE
-    assert "STOP f1" in result.text and f"{EXPLORE_IMAGES - 2}/{EXPLORE_IMAGES} images" in result.text
+    assert "STOP f1" in result.text and f"{EXPLORE_IMAGES - 2}/{EXPLORE_IMAGES} wide images" in result.text
     assert session.begin() is result and len(session.photos) == 2
 
 
@@ -460,7 +454,7 @@ def test_the_second_view_frames_the_first_views_sight_line(session):
     here = session._xy(session._pano(second.pano_id))
     for k in (0.7, 1.0, 1.5):  # the sign may be anywhere along the sight line around the estimate
         q = (origin[0] + d0 * k * math.sin(math.radians(bearing)), origin[1] + d0 * k * math.cos(math.radians(bearing)))
-        off = abs(angle_diff(compass(q[0] - here[0], q[1] - here[1]), second.heading - 1.0))  # FakeTiles nudges 1°
+        off = abs(angle_diff(compass(q[0] - here[0], q[1] - here[1]), second.heading))
         assert off <= second.fov / 2
 
 
@@ -572,7 +566,7 @@ def test_the_stop_photos_are_kept_back_when_the_explorer_runs_out(session):
     session.confirmer = FakeConfirmer(fermata_or_bus_text="yes")
     session.zoom(session.photos[-1].index, *at(session, session.photos[-1].index, 500, 330))
     assert session.explore_used == EXPLORE_IMAGES and "NO IMAGES LEFT" in session._state()
-    with pytest.raises(ToolError, match="no tiles and no images left"):
+    with pytest.raises(ToolError, match="no images left"):
         session.zoom(1, *at(session, 1, 300, 300))
     session.submit_found(1)
     assert len(session.photos) == MAX_IMAGES
@@ -645,21 +639,15 @@ def test_the_briefing_names_the_same_road_driven_twice(tmp_path):
     assert "SAME ROAD TWICE" in make_session(tmp_path, out_and_back_world()).begin().text
 
 
-def test_zooms_are_tile_views_that_do_not_spend_images(session, monkeypatch):
-    from cotral_maintenance.explorer import session as module
-    monkeypatch.setattr(module, "MAX_TILES", 60)
+def test_close_views_do_not_spend_wide_images(session):
     session.tile_source = FakeTiles()
     session.begin()
-    for i in range(20):
-        session.zoom(1, *at(session, 1, 20 + 30 * i, 330))
+    for i in range(30):
+        session.zoom(1, *at(session, 1, 20 + 20 * i, 330))
     zooms = session.photos[2:]
-    assert all(z.source == "tiles" and z.tiles == 3 and (z.width, z.height) == ZOOM_SIZE for z in zooms)
-    assert zooms[0].heading == pytest.approx(session._camera(session.photos[0]).bearing_of(20) + 1.0)
-    assert len(session.tiles_paid) == 60 and session.explore_used == 2
-    session.zoom(1, *at(session, 1, 600, 330))
-    assert session.photos[-1].source == "static" and session.explore_used == 3
-    session.zoom(1, *at(session, 1, 20, 330))
-    assert session.photos[-1].source == "tiles" and session.photos[-1].tiles == 0
+    assert len(zooms) == 30 and all(z.source == "tiles" and (z.width, z.height) == ZOOM_SIZE for z in zooms)
+    assert zooms[0].heading == pytest.approx(session._camera(session.photos[0]).bearing_of(20))
+    assert session.explore_used == 2
 
 
 def test_look_from_shows_a_candidate_from_another_panorama_before_it(session):
@@ -711,7 +699,7 @@ def test_the_search_ends_when_nothing_is_left_to_look_with(session):
     assert "confirmations" in session.exhausted()
     session.confirms = 0
     fill_images(session)
-    assert "no images or tiles" in session.exhausted()  # no tile source here, so no close view either
+    assert "no images left" in session.exhausted()
 
 
 def test_a_confirmed_candidate_keeps_the_search_open(session):
@@ -1091,9 +1079,6 @@ def test_a_found_partner_across_the_road_is_a_hint(session):
 
 
 class ScanTiles(FakeTiles):
-    def tiles(self, pano_id, heading, pitch, fov, width, height):
-        return {(pano_id, round(heading), i) for i in range(5)}
-
     def render(self, pano_id, heading, pitch, fov, width, height):
         import io
 
@@ -1253,14 +1238,6 @@ def test_signs_seen_from_other_searches_on_our_side_open_the_search(tmp_path):
     assert "SIGNS SEEN FROM OTHER STOPS' SEARCHES" in s._briefing() and "f4" not in s._briefing()
 
 
-def test_scan_tiles_are_capped(tmp_path, monkeypatch):
-    from cotral_maintenance.explorer import session as module
-    monkeypatch.setattr(module, "MAX_SCAN_TILES", 7)
-    s = scanning_session(tmp_path, FakeScanner())
-    result = s.begin()
-    assert len(s.scans) == 1 and "scan tiles are used up" in result.text and len(s.scan_tiles) == 5
-
-
 def test_a_zoom_that_describes_a_search_is_refused(session):
     session.begin()
     for bad in ("checking the right-hand sidewalk area for any pole or sign",
@@ -1351,9 +1328,7 @@ def test_the_scan_covers_a_sign_a_little_left_of_the_route_line(tmp_path):
     assert x0 <= camera.column_of(sign) <= x1
 
 
-def test_without_scan_tiles_the_same_sweep_is_not_taken_again(tmp_path, monkeypatch):
-    from cotral_maintenance.explorer import session as module
-    monkeypatch.setattr(module, "MAX_SCAN_TILES", 10)
+def test_the_same_sweep_is_not_taken_again(tmp_path):
     s = scanning_session(tmp_path, FakeScanner())
     s.begin()
     s.sweep(at_m=40)

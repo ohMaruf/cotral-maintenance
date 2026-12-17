@@ -37,16 +37,16 @@ POINT = (f"x, y: a point on the photo on a 0-{GRID} grid (0,0 top left, {GRID},{
 TOOLS = [
     fn("begin", "Start the search. Returns the briefing, the reference Cotral sign, the look-alikes, the two opening "
        "photos and the state. Call it once, first.", {}, []),
-    fn("sweep", "Costs 1 image. One wide photo (fov 110) of the right-hand sidewalk around at_m metres along the "
+    fn("sweep", "Uses 1 wide image. One wide photo (fov 110) of the right-hand sidewalk around at_m metres along the "
        "path, from a panorama about 15 m before it, looking at it: away from the start, or back towards it when the "
        "stretch is BLOCKED from that side. Sweeps aim inside the SEARCH RING around the start, which widens every 2 "
        "sweeps.", {"at_m": NUM}, ["at_m"]),
-    fn("zoom", f"Costs about 2-4 tiles. A sharp close-up centred on a point of a photo, from the same panorama. "
+    fn("zoom", f"Does not use a wide image. A sharp close-up centred on a point of a photo, from the same panorama. "
        f"{POINT}. fov 5-20 degrees (10 is a good start). what: the stop-like thing you SEE at that point, in a few "
        f"words (e.g. 'dark panel on a thin pole by the gate', 'shelter roof behind the parked van'). The harness judges "
        f"every zoom at once and, when needed, looks from another panorama too.",
        {"photo": INT, "x": NUM, "y": NUM, "fov": NUM, "what": {"type": "string"}}, ["photo", "x", "y", "fov", "what"]),
-    fn("look_from", "Costs about 2-4 tiles. A close-up of a candidate from ANOTHER panorama: a new viewpoint.",
+    fn("look_from", "Does not use a wide image. A close-up of a candidate from ANOTHER panorama: a new viewpoint.",
        {"candidate": INT}, ["candidate"]),
     fn("mark_candidate", f"Free. Mark something that may be the stop on a photo: point where it meets the ground. "
        f"{POINT}. kind: sign, shelter, pole_with_panel, bench, road_marking, people_waiting. same_as: the candidate "

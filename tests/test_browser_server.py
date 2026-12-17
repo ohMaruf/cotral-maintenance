@@ -82,12 +82,6 @@ def test_browser_views_compose_the_view_the_tiles_would_give(server):
     assert views.dates == {"pano": "ago 2025"}
 
 
-def test_browser_views_count_tiles_like_the_tile_source_for_the_budget(server):
-    views = BrowserViews(server)
-
-    assert 1 <= len(views.tiles("pano", 344.87, 1.97, 10, 512, 512)) <= 4
-
-
 def test_a_view_other_than_the_requested_one_is_refused(server):
     def wrong(request):
         answer = FakeExtension.render(extension, request)

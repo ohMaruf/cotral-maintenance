@@ -2,7 +2,6 @@ import json
 
 import pytest
 
-from cotral_maintenance.pipeline.bundle import bundle, unbundle
 from cotral_maintenance.pipeline.explore import _rewrite
 from cotral_maintenance.pipeline.export import rows, write_results
 from cotral_maintenance.runstore import RunStore, RunStoreError, media_path
@@ -97,22 +96,6 @@ def test_results_rank_scored_stops_and_list_the_rest_for_review(run):
                       "f4": "the scorer does not see the stop in its photos"}
     path, n = write_results(run)
     assert n == 4 and "condition" in open(path).readline()
-
-
-def test_bundle_round_trip_with_only_stop_photos(tmp_path, run):
-    stop_photo, search_photo = run.put_media(b"stop"), run.put_media(b"search")
-    run.put_exploration(exploration("f1", photos=[stop_photo]), [photo_row(1, search_photo), photo_row(2, stop_photo)],
-                        [])
-    root = run.root
-    run.close()
-    archive, n = bundle(root, tmp_path / "r1.tar.zst", media="stop")
-    assert n == 1
-    target = unbundle(archive, tmp_path / "elsewhere")
-    assert media_path(target, stop_photo).is_file() and not media_path(target, search_photo).exists()
-    with RunStore(target) as copy:
-        assert copy.exploration("f1")["stop_photos"] == [stop_photo]
-    with pytest.raises(FileExistsError):
-        unbundle(archive, tmp_path / "elsewhere")
 
 
 def test_record_paths_become_media_hashes():

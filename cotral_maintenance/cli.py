@@ -2,7 +2,6 @@ import argparse
 import json
 import logging
 import sys
-from pathlib import Path
 
 from .errors import ApiError, CotralMaintenanceError
 from .logging_setup import setup_logging
@@ -69,17 +68,6 @@ def build_parser() -> argparse.ArgumentParser:
     merge = sub.add_parser("merge", help="a new run from several: per stop, a found row wins, then the later run")
     merge.add_argument("run_id", help="the new run")
     merge.add_argument("sources", nargs="+", help="the runs to merge, oldest first")
-
-    bundle = sub.add_parser("bundle", help="pack a run into one .tar.zst")
-    bundle.add_argument("run_id")
-    bundle.add_argument("--out", type=Path, help="default: <runs>/<run>.tar.zst")
-    bundle.add_argument("--media", choices=["all", "stop", "none"], default="all",
-                        help="photos to include: all, only the stop photos, or none (default all)")
-    bundle.add_argument("--no-logs", action="store_true")
-
-    unbundle = sub.add_parser("unbundle", help="unpack a bundle into the runs directory")
-    unbundle.add_argument("archive", type=Path)
-    unbundle.add_argument("--replace", action="store_true", help="update an existing run from the bundle")
 
     return parser
 
@@ -191,24 +179,8 @@ def cmd_merge(args, paths: Paths) -> int:
     return EXIT_OK
 
 
-def cmd_bundle(args, paths: Paths) -> int:
-    from .pipeline.bundle import bundle
-
-    out = args.out or paths.runs / f"{args.run_id}.tar.zst"
-    path, n = bundle(paths.runs / args.run_id, out, args.media, logs=not args.no_logs)
-    print(f"{path}: {n} photos, {path.stat().st_size / 1e6:.1f} MB")
-    return EXIT_OK
-
-
-def cmd_unbundle(args, paths: Paths) -> int:
-    from .pipeline.bundle import unbundle
-
-    print(unbundle(args.archive, paths.runs, args.replace))
-    return EXIT_OK
-
-
 COMMANDS = {"inputs": cmd_inputs, "osm": cmd_osm, "run": cmd_run, "status": cmd_status, "export": cmd_export,
-            "merge": cmd_merge, "bundle": cmd_bundle, "unbundle": cmd_unbundle}
+            "merge": cmd_merge}
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -104,22 +104,23 @@
         </div>
 
         @if (stopPhotoList().length > 0) {
-          <ul class="proof" aria-label="Photos of the stop">
-            @for (p of stopPhotoList(); track p.index; let n = $index) {
+          <ul class="proof" aria-label="Photos taken at the stop">
+            @for (p of stopPhotoList(); track p.index) {
               <li>
                 <button
                   type="button"
                   class="proof-tile"
                   (click)="open(p.index)"
-                  [attr.aria-label]="'Enlarge photo ' + (n + 1) + ' of the stop'"
+                  [attr.aria-label]="'Enlarge photo: ' + caption(p.sky_photo, p.heading)"
                 >
                   <img
                     [src]="p.url"
-                    [alt]="'The stop, photo ' + (n + 1)"
+                    [alt]="caption(p.sky_photo, p.heading)"
                     width="640"
                     height="640"
                   />
                 </button>
+                <p class="proof-cap">{{ caption(p.sky_photo, p.heading) }}</p>
               </li>
             }
           </ul>
@@ -242,14 +243,14 @@
                   <button
                     type="button"
                     class="tile"
-                    [class.proof]="p.stop_photo"
+                    [class.proof]="p.stop_photo || p.sky_photo"
                     (click)="open(p.index)"
                     [attr.aria-label]="'Open photo ' + p.index"
                   >
                     <img [src]="p.url" [alt]="'Photo ' + p.index" loading="lazy" />
                     <span class="idx mono">{{ p.index }}</span>
-                    @if (p.stop_photo) {
-                      <span class="mark">stop</span>
+                    @if (p.stop_photo || p.sky_photo) {
+                      <span class="mark">{{ p.sky_photo ? 'sky' : 'stop' }}</span>
                     }
                   </button>
                   <div class="cap">

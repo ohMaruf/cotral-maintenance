@@ -21,6 +21,7 @@ function photo(index: number, stop: boolean): Photo {
     along: null,
     toward: null,
     stop_photo: stop,
+    sky_photo: false,
   };
 }
 
@@ -42,7 +43,11 @@ function detail(over: Partial<StopDetail>): StopDetail {
       evidence: 'cotral_sign',
       plate_text: 'NF 3297',
     },
-    photos: [1, 2, 3, 4, 5].map((i) => photo(i, i > 1)),
+    photos: [1, 2, 3, 4, 5].map((i) => ({
+      ...photo(i, i === 2 || i === 3),
+      sky_photo: i > 3,
+      heading: i === 4 ? 90 : null,
+    })),
     events: [],
     aerial_url: null,
     map_urls: [],
@@ -92,6 +97,13 @@ describe('StopPage', () => {
     expect(el().querySelector('.verdict h2')?.textContent).toContain('Stop found');
     const tiles = el().querySelectorAll('.proof-tile');
     expect(tiles.length).toBe(4);
+    const captions = Array.from(el().querySelectorAll('.proof-cap')).map((c) => c.textContent);
+    expect(captions).toEqual([
+      'The stop',
+      'The stop',
+      'The sky above the stop, facing east',
+      'The sky above the stop',
+    ]);
     (tiles[0] as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(el().querySelector('app-photo-viewer')).not.toBeNull();

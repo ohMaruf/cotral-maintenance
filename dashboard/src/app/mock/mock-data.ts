@@ -115,6 +115,7 @@ export function mockPhoto(stopId: string, index: number, random: () => number): 
     along: Math.round(random() * 400),
     toward: TOWARD[Math.floor(random() * TOWARD.length)],
     stop_photo: false,
+    sky_photo: false,
   };
 }
 

@@ -22,7 +22,13 @@ import { ElementScore, Photo, StopDetail } from '../../core/api.types';
 import { Clock } from '../../core/clock.service';
 import { DashboardStore } from '../../core/dashboard.store';
 import { elapsed, meters, haversine } from '../../core/format';
-import { elementPhrase, levelTone, monthYear, outcomeWords } from '../../core/outcome-text';
+import {
+  elementPhrase,
+  levelTone,
+  monthYear,
+  outcomeWords,
+  proofCaption,
+} from '../../core/outcome-text';
 import { ToastService } from '../../core/toast.service';
 import { UiService } from '../../core/ui.service';
 import { StatusBadge } from '../../shared/status-badge';
@@ -91,7 +97,11 @@ export class StopPage {
     const d = this.detail();
     return this.store.controllable() && !!d && d.result !== null && d.queue === null;
   });
-  protected readonly stopPhotoList = computed(() => this.photos().filter((p) => p.stop_photo));
+  protected readonly stopPhotoList = computed(() => [
+    ...this.photos().filter((p) => p.stop_photo),
+    ...this.photos().filter((p) => p.sky_photo),
+  ]);
+  protected readonly caption = proofCaption;
   protected readonly words = computed(() => {
     const d = this.detail();
     const o = d?.outcome;

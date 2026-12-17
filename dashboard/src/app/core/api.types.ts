@@ -58,6 +58,7 @@ export interface Photo {
   along: number | null;
   toward: string | null;
   stop_photo: boolean;
+  sky_photo: boolean;
 }
 
 export type AgentEventKind = 'turn' | 'confirm' | 'scan' | 'error' | 'end' | 'other';

@@ -87,6 +87,7 @@ export function photo(index: number, over: Partial<Photo> = {}): Photo {
     along: null,
     toward: 'sweep',
     stop_photo: false,
+    sky_photo: false,
     ...over,
   };
 }

@@ -283,7 +283,9 @@ export class MockBackend {
       }
     }
     if (status === 'found') {
-      for (const i of [Math.max(1, count - 2), count]) photos[i - 1].stop_photo = true;
+      for (const i of [Math.max(1, count - 3), Math.max(1, count - 2)])
+        photos[i - 1].stop_photo = true;
+      for (const i of [Math.max(1, count - 1), count]) photos[i - 1].sky_photo = true;
     }
     events.push({
       at: new Date(finishedAt).toISOString(),
@@ -539,7 +541,8 @@ export class MockBackend {
     const stored = this.makeStored(agent.stop, status, Date.now());
     stored.photos = agent.photos.length ? agent.photos : stored.photos;
     if (status === 'found' && agent.photos.length) {
-      for (const p of stored.photos.slice(-2)) p.stop_photo = true;
+      for (const p of stored.photos.slice(-4, -2)) p.stop_photo = true;
+      for (const p of stored.photos.slice(-2)) p.sky_photo = true;
     }
     stored.summary.photos = stored.photos.length;
     stored.summary.cover_url =

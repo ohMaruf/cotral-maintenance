@@ -10,8 +10,8 @@
       <div class="meta">
         <strong class="mono">Photo {{ p.index }}</strong>
         <span class="muted">{{ position() + 1 }} of {{ photos().length }}</span>
-        @if (p.stop_photo) {
-          <span class="badge found">stop photo</span>
+        @if (p.stop_photo || p.sky_photo) {
+          <span class="badge found">{{ p.sky_photo ? 'sky photo' : 'stop photo' }}</span>
         }
         @if (p.toward) {
           <span>toward {{ p.toward }}</span>

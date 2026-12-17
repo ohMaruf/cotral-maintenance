@@ -94,3 +94,22 @@ export function monthYear(date: string | null): string | null {
   const m = /^(\d{4})-(\d{2})/.exec(date ?? '');
   return m && MONTHS[Number(m[2]) - 1] ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : date;
 }
+
+const COMPASS = [
+  'north',
+  'north-east',
+  'east',
+  'south-east',
+  'south',
+  'south-west',
+  'west',
+  'north-west',
+];
+
+export function proofCaption(sky: boolean, heading: number | null): string {
+  const facing =
+    heading === null
+      ? ''
+      : `, facing ${COMPASS[Math.round((((heading % 360) + 360) % 360) / 45) % 8]}`;
+  return sky ? `The sky above the stop${facing}` : `The stop${facing}`;
+}

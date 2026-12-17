@@ -2,7 +2,7 @@ import logging
 import os
 import platform
 import socket
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..browser.lookup import WebsitePanoLookup
@@ -15,10 +15,8 @@ from ..osm_store import OsmStore
 from ..places import PlacesClient
 from ..provenance import sha256_file
 from ..runstore import RunStore
-from .. import google_usage
 from .. import versions as V
 from ..settings import GoogleKey, Paths, Profile
-from ..streetview import StreetViewClient
 from .explore import ExploreContext, explore, explorer_description, harness
 from .export import write_results
 from .ingest import ingest, select_into_run
@@ -37,12 +35,9 @@ class RunRequest:
     phases: tuple[str, ...] = PHASES
     chunk: int = 50
     force: tuple[str, ...] = ()
-    caps: dict[str, int] = field(default_factory=dict)
     allow_new_gtfs: bool = False
     allow_mixed: bool = False
     max_turns: int | None = None
-    local_usage: bool = False
-    images: str = "google"
 
 
 class MixedVersions(ValueError):
@@ -82,7 +77,7 @@ class Opened:
         return counts
 
     def close(self, status: str, counts: dict) -> None:
-        if self.ctx and self.ctx.capturer:
+        if self.ctx:
             self.ctx.capturer.close()
         self.run.end_invocation(self.seq, status, counts)
         self.run.close()
@@ -95,7 +90,7 @@ def open_run(req: RunRequest, paths: Paths) -> Opened:
     code = V.pipeline()
     seq = run.begin_invocation(host_info(), {"run_id": req.run_id, "profile": req.profile.name,
                                              "phases": list(req.phases), "chunk": req.chunk, "force": list(req.force),
-                                             "allow_mixed": req.allow_mixed, "max_turns": req.max_turns, "images": req.images,
+                                             "allow_mixed": req.allow_mixed, "max_turns": req.max_turns,
                                              "stops": None if req.stops is None else len(req.stops)}, code["git"],
                                {"package": code["package"]})
     opened = Opened(req, paths, run, seq, all_stops)
@@ -112,16 +107,9 @@ def open_run(req: RunRequest, paths: Paths) -> Opened:
 
 def prepare(opened: Opened, targets: list[str]) -> None:
     req, paths, run = opened.req, opened.paths, opened.run
-    google = GoogleKey.from_env() if {"ingest", "explore"} & set(req.phases) else None
+    google = GoogleKey.from_env() if "ingest" in req.phases else None
     kid = key_id(google.api_key) if google else None
-    ledger = UsageLedger(paths.cache / "usage.sqlite", req.caps)
-    if google and not req.local_usage:
-        reported = google_usage.fetch()
-        elsewhere = ledger.account_for(kid, reported.used)
-        logger.info("Google usage this month (project %s): %s; not counted on this machine: %s; left: %s",
-                    reported.project, reported.used, elsewhere, ledger.remaining(kid))
-    elif google:
-        logger.warning("--local-usage: counting only this machine's requests (left: %s)", ledger.remaining(kid))
+    ledger = UsageLedger(paths.cache / "usage.sqlite")
     osm = OsmStore(paths.osm_store)
     if not paths.osm_store.is_file():
         raise FileNotFoundError(f"no OSM store at {paths.osm_store}: run `cotral osm download` and "
@@ -131,17 +119,11 @@ def prepare(opened: Opened, targets: list[str]) -> None:
 
     if "explore" not in req.phases:
         return
-    if req.images == "browser":
-        metadata = open_metadata_cache(paths.cache, WebsitePanoLookup().get_metadata,
-                                       "streetview_metadata_website.sqlite")
-    else:
-        lookup_client = StreetViewClient(google.api_key, 20.0, google.referrer)
-        metadata = open_metadata_cache(paths.cache, lookup_client.get_metadata)
-    capturer = CaptureServer() if req.images == "browser" else None
-    if capturer:
-        capturer.start()
-    opened.ctx = ExploreContext(run, paths, google, kid, req.profile.explorer, opened.all_stops, osm, metadata, ledger,
-                                max_turns=req.max_turns, capturer=capturer)
+    metadata = open_metadata_cache(paths.cache, WebsitePanoLookup().get_metadata, "streetview_metadata_website.sqlite")
+    capturer = CaptureServer()
+    capturer.start()
+    opened.ctx = ExploreContext(run, paths, req.profile.explorer, opened.all_stops, osm, metadata, capturer,
+                                max_turns=req.max_turns)
 
 
 def run_pipeline(req: RunRequest, paths: Paths) -> dict:
@@ -163,16 +145,13 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
 
         ctx = opened.ctx
         scorer = make_scorer(req.profile.scorer) if "score" in req.phases else None
-        budget_left = True
         step = max(req.chunk, 1)
         for start in range(0, len(targets), step):
             chunk = targets[start:start + step]
             ingested = {r["stop_id"] for r in run.query("SELECT stop_id FROM starts")}
             to_explore = [i for i in run.pending("explore", chunk) if i in ingested]
-            if ctx and budget_left and to_explore:
-                c = explore(ctx, to_explore)
-                _add(counts, "explore", c)
-                budget_left = not c.get("skipped")
+            if ctx and to_explore:
+                _add(counts, "explore", explore(ctx, to_explore))
                 if ctx.stop_event.is_set():
                     raise RuntimeError(f"exploration stopped (see the log): {ctx.stop_reason or 'stopped'}")
             to_score = scorable(run, chunk)

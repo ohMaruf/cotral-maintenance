@@ -4,7 +4,6 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..caches import BudgetExhausted
 from ..geo import distance_m
 from ..provenance import utc_now
 from ..routes import load_shapes
@@ -217,9 +216,8 @@ class Router:
                 "paused": self.paused, "pause_reason": self.pause_reason, "concurrency": self.concurrency,
                 "max_concurrency": self.max_concurrency, "running": len(self._running),
                 "cancelling": sorted(i for i, (e, _) in self._running.items() if e.is_set()),
-                "profile": self.opened.req.profile.name, "images": self.ctx.images,
-                "capture": None if capturer is None else {"connected": capturer.connected,
-                                                          "slots": capturer.slot_count},
+                "profile": self.opened.req.profile.name,
+                "capture": {"connected": capturer.connected, "slots": capturer.slot_count},
                 "queue": [dict(r) for r in rows],
             }
 
@@ -267,9 +265,6 @@ class Router:
         try:
             row = self.run.stop(stop_id)
             status = explore_one(self.ctx, row, self._shapes_for(row), cancel)
-        except BudgetExhausted as error:
-            status, reason = "skipped", f"Google budget: {error}"
-            self.pause(reason)
         except Exception as error:
             logger.exception("Exploring %s failed", stop_id)
             reason = str(error)
@@ -279,7 +274,7 @@ class Router:
             self._requeue.discard(stop_id)
             if status in STORED:
                 self.run.query("DELETE FROM queue WHERE stop_id = ?", (stop_id,))
-            elif requeue or status == "skipped" or (self.ctx.stop_event.is_set() and not cancel.is_set()):
+            elif requeue or (self.ctx.stop_event.is_set() and not cancel.is_set()):
                 self.run.query("UPDATE queue SET state = 'queued', started_at = NULL WHERE stop_id = ?", (stop_id,))
             else:
                 state = "cancelled" if cancel.is_set() else "failed"

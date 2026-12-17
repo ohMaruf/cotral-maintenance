@@ -14,7 +14,6 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--profile", default=None, help="model profile (default: $COTRAL_PROFILE or the default one)")
-    serve.add_argument("--images", choices=["browser", "google"], default="browser")
     serve.add_argument("--concurrency", type=int, default=None)
     serve.add_argument("--max-turns", type=int, default=None)
     serve.add_argument("--no-router", action="store_true", help="view-only: do not host the router")
@@ -30,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     from .app import create_app
     from .runtime import open_service
 
-    settings = Settings(run=args.run, host=args.host, port=args.port, profile=args.profile, images=args.images,
+    settings = Settings(run=args.run, host=args.host, port=args.port, profile=args.profile,
                         concurrency=args.concurrency, max_turns=args.max_turns, router=not args.no_router,
                         frontend_dist=args.frontend_dist)
     app = create_app(lambda: open_service(settings), repo_path(settings.frontend_dist))

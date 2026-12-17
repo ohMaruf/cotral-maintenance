@@ -12,23 +12,20 @@ from pathlib import Path
 from ..browser.server import CaptureError, CaptureServer
 from ..browser.views import BrowserViews
 from ..errors import ApiError, CotralMaintenanceError
-from ..caches import BudgetExhausted, MetadataCache, UsageLedger
+from ..caches import MetadataCache
 from ..explorer import HARNESS_VERSION
 from ..explorer.agent import CliExplorer, cli_version, vision_client
 from ..explorer.aerial import EsriTiles, draw_aerial, place_found, place_sightings
 from ..explorer.drawing import draw_map
 from ..explorer.llm import MAX_TURNS, LlmConfirmer, LlmScanner
-from ..explorer.session import MAX_IMAGES, MAX_SCAN_TILES, MAX_TILES, Session
-from ..explorer.tileviews import TileViews
+from ..explorer.session import Session
 from ..explorer.world import build_world
-from ..models import Stop, View
+from ..models import Stop
 from ..osm_store import OsmStore
 from ..provenance import git_state, utc_now
 from ..routes import Service, load_shapes
 from ..runstore import RunStore
-from ..settings import GoogleKey, ModelSpec, Paths
-from ..streetview import StreetViewClient
-from ..tiles import MapTilesClient
+from ..settings import ModelSpec, Paths
 
 logger = logging.getLogger(__name__)
 
@@ -41,21 +38,14 @@ ROOT = Path(__file__).resolve().parents[2]
 class ExploreContext:
     run: RunStore
     paths: Paths
-    google: GoogleKey
-    key_id: str
     spec: ModelSpec
     all_stops: dict[str, Stop]
     osm: OsmStore
     metadata: MetadataCache
-    ledger: UsageLedger
+    capturer: CaptureServer
     stop_event: threading.Event = field(default_factory=threading.Event)
     stop_reason: str = ""
     max_turns: int | None = None
-    capturer: CaptureServer | None = None
-
-    @property
-    def images(self) -> str:
-        return "browser" if self.capturer else "google"
 
     def stop(self, reason: str) -> None:
         if not self.stop_event.is_set():
@@ -83,11 +73,8 @@ def explorer_description(spec: ModelSpec) -> dict:
 
 def explore_one(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading.Event | None = None) -> str:
     stop_id = row["stop_id"]
-    reservation = None if ctx.capturer else \
-        ctx.ledger.reserve(ctx.key_id, {"static": MAX_IMAGES, "tiles": MAX_TILES + MAX_SCAN_TILES})
-    billed = {"static": 0, "tiles": 0}
     try:
-        return explore_stop(ctx, row, shapes, billed, cancel)
+        return explore_stop(ctx, row, shapes, cancel)
     except ApiError as error:
         if error.fatal:
             ctx.stop(f"Google refused a request: {error}")
@@ -102,11 +89,6 @@ def explore_one(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading.
     except CotralMaintenanceError as error:
         logger.warning("%s: %s; not stored, explored again next run", stop_id, error)
         return "failed"
-    finally:
-        if reservation is not None:
-            ctx.ledger.settle(reservation, billed)
-            for api, n in billed.items():
-                ctx.run.add_usage(reservation.month, ctx.key_id, api, n)
 
 
 def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, str], None] | None = None) -> dict:
@@ -114,19 +96,11 @@ def explore(ctx: ExploreContext, stop_ids: list[str], on_done: Callable[[str, st
     shape_ids = {s["shape_id"] for r in rows.values() for s in r["services"]}
     shapes = load_shapes(ctx.paths.gtfs, shape_ids) if shape_ids else {}
     counts: dict[str, int] = {}
-    budget_out = threading.Event()
 
     def task(stop_id: str) -> str:
-        if ctx.stop_event.is_set() or budget_out.is_set():
+        if ctx.stop_event.is_set():
             return "skipped"
-        try:
-            return explore_one(ctx, rows[stop_id], shapes)
-        except BudgetExhausted as error:
-            if not budget_out.is_set():
-                logger.warning("Google budget: %s. No more stops are started; re-run next month (or raise the cap).",
-                               error)
-            budget_out.set()
-            return "skipped"
+        return explore_one(ctx, rows[stop_id], shapes)
 
     with ThreadPoolExecutor(ctx.spec.concurrency, thread_name_prefix="explore") as pool:
         futures = {pool.submit(task, i): i for i in stop_ids}
@@ -169,7 +143,7 @@ def progress_line(stop_id: str, entry: dict) -> None:
         logger.info("%s scan: %s on %s", stop_id, entry.get("status"), entry.get("piece"))
 
 
-def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, billed: dict[str, int], cancel: threading.Event | None = None) -> str:
+def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading.Event | None = None) -> str:
     stop_id = row["stop_id"]
 
     def should_stop() -> bool:
@@ -192,22 +166,16 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, billed: dict[str,
         progress_line(stop_id, entry)
 
     started_at, t0 = utc_now(), time.monotonic()
-    if ctx.capturer:
-        sv, tiles_client, tiles = None, None, BrowserViews(ctx.capturer)
-    else:
-        sv = StreetViewClient(ctx.google.api_key, 20.0, ctx.google.referrer)
-        tiles_client = MapTilesClient(ctx.google.api_key, ctx.paths.cache / "tiles", 20.0, ctx.google.referrer)
-        tiles = TileViews(tiles_client)
     spec = ctx.spec
     client = vision_client(spec.dialect, spec.model, ROOT)
     confirmer = LlmConfirmer(client, ctx.paths.reference_sign, ctx.paths.lookalikes, log)
     scanner = LlmScanner(client, ctx.paths.reference_sign, log)
-    base = {"stop_id": stop_id, "explorer": {**explorer_description(spec), "images": ctx.images},
+    base = {"stop_id": stop_id, "explorer": {**explorer_description(spec), "images": "browser"},
             "harness": ctx.harness, "started_at": started_at}
     session: Session | None = None
     stored = False
     try:
-        made = make_session(ctx, row, shapes, work, sv, tiles, confirmer, scanner)
+        made = make_session(ctx, row, shapes, work, BrowserViews(ctx.capturer), confirmer, scanner)
         if isinstance(made, tuple):
             return _store_without_search(ctx, base, *made, t0, transcript)
         session = made
@@ -226,11 +194,6 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, billed: dict[str,
         stored = True
         return session.outcome["status"]
     finally:
-        if session is not None:
-            billed.update(session.billed_requests())
-        if sv is not None:
-            sv.close()
-            tiles_client.close()
         client.close()
         if stored or session is None:
             shutil.rmtree(work, ignore_errors=True)
@@ -241,8 +204,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, billed: dict[str,
             logger.warning("%s: not stored; its photos and transcript are kept in %s", stop_id, kept)
 
 
-def make_session(ctx: ExploreContext, row: dict, shapes: dict, work: Path, sv: StreetViewClient | None,
-                 tiles: TileViews,
+def make_session(ctx: ExploreContext, row: dict, shapes: dict, work: Path, views: BrowserViews,
                  confirmer, scanner) -> Session | tuple[str, str]:
     stop_id = row["stop_id"]
     stop = ctx.all_stops.get(stop_id) or Stop(stop_id, row["name"], row["gtfs_lat"], row["gtfs_lon"])
@@ -272,16 +234,8 @@ def make_session(ctx: ExploreContext, row: dict, shapes: dict, work: Path, sv: S
     finally:
         esri.close()
 
-    def fetch(pano_id: str, heading: float, fov: float, pitch: float, width: int, height: int) -> bytes:
-        return sv.get_image(pano_id, heading, View("agent", pitch=pitch, fov=fov, size=f"{width}x{height}"))
-
-    if isinstance(tiles, BrowserViews):
-        fetch, image_cache = tiles.photo, ctx.paths.cache / "browser_images"
-    else:
-        image_cache = ctx.paths.cache / "streetview_images"
-    return Session(world, work, image_cache, ctx.metadata, fetch, confirmer, tiles,
-                   {k: v for k, v in ctx.harness.items() if k != "git"}, aerial=aerial, scanner=scanner,
-                   free_images=isinstance(tiles, BrowserViews))
+    return Session(world, work, ctx.paths.cache / "browser_images", ctx.metadata, views.photo, confirmer, views,
+                   {k: v for k, v in ctx.harness.items() if k != "git"}, aerial=aerial, scanner=scanner)
 
 
 def _store_without_search(ctx: ExploreContext, base: dict, status: str, reason: str, t0: float,
@@ -304,13 +258,12 @@ def _store(ctx: ExploreContext, base: dict, session: Session, ended: str, turns:
     photos = [{"idx": p["index"], "media": p["file"], "toward": p["toward"], "pano_id": p["pano_id"],
                "date": p["date"], "heading": p["heading"], "fov": p["fov"], "pitch": p["pitch"], "width": p["width"],
                "height": p["height"], "lat": p["lat"], "lon": p["lon"]} for p in record["photos"]]
-    billed = {"static": 0, "tiles": 0} if ctx.capturer else session.billed_requests()
     ctx.run.put_exploration({
         **base, "status": outcome.get("status", "not_found"), "reason": outcome.get("reason") or ended,
         "lat": outcome.get("lat"), "lon": outcome.get("lon"), "position_basis": outcome.get("position_basis"),
         "evidence": outcome.get("evidence"), "plate_text": outcome.get("plate_text"),
         "scan_date": outcome.get("scan_date"), "stop_photos": outcome.get("stop_photos") or [],
-        "billed_static": billed["static"], "billed_tiles": billed["tiles"], "turns": turns,
+        "billed_static": 0, "billed_tiles": 0, "turns": turns,
         "seconds": round(time.monotonic() - t0, 1), "finished_at": utc_now(), "record": record,
     }, photos, transcript)
 

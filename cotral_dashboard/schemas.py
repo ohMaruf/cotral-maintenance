@@ -36,7 +36,6 @@ class RouterState(BaseModel):
     concurrency: int
     max_concurrency: int
     profile: str | None
-    images: Literal["browser", "google"] | None
     capture: Capture | None
     counts: Counts
 

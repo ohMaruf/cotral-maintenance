@@ -6,7 +6,7 @@ import pytest
 from cotral_maintenance.explorer.confirmer import FEATURES, Checklist, ConfirmerError, parse, verdict
 from cotral_maintenance.explorer.geometry import Camera, PathFrame, angle_diff, compass, triangulate
 from cotral_maintenance.explorer.session import (GRID, Candidate, plate_matches, names_a_stop_like_thing, EXPLORE_IMAGES, IMAGE_SIZE, MAX_CALLS, MAX_CONFIRMS, MAX_IMAGES,
-                                                 MAX_TILES, STOP_PHOTOS, SWEEP_FOV, ZOOM_SIZE, ScanReply, Session,
+                                                 STOP_PHOTOS, SWEEP_FOV, ZOOM_SIZE, ScanReply, Session,
                                                  ToolError)
 from cotral_maintenance.explorer.world import Panorama, Placed, World, _visible_start_shift, shared_stretches
 from cotral_maintenance.models import Stop
@@ -269,15 +269,15 @@ def test_zoom_costs_an_image_and_aims_at_the_clicked_pixel(session):
         session.zoom(sweep.index, 1100, 10)
 
 
-def test_cached_images_are_not_billed_again(tmp_path):
+def test_cached_images_are_not_fetched_again(tmp_path):
     first = make_session(tmp_path)
     first.begin()
     first.sweep(at_m=30)
-    again = make_session(tmp_path)  # the same stop explored again, with the same image cache
+    again = make_session(tmp_path)
     again.begin()
     again.sweep(at_m=30)
-    assert len(again.photos) == 3 and again.fetched == [] and again.billed == 0
-    assert again.explore_used == 3  # the budget counts every image, billed or not
+    assert len(again.photos) == 3 and again.fetched == []
+    assert again.explore_used == 3
 
 
 def fill_images(session, leave: int = 0) -> None:
@@ -553,7 +553,8 @@ def test_submit_found_ends_the_search_and_photographs_the_stop(session):
     assert result.done and session.outcome["status"] == "found"
     sky = [p for p in session.photos if p.toward == "sky"]
     assert len(stop_photos) + len(sky) == STOP_PHOTOS and len({p.pano_id for p in stop_photos}) == 2
-    assert all((p.width, p.height) == (640, 640) for p in stop_photos)
+    assert all((p.width, p.height) == (1280, 1280) for p in stop_photos)
+    assert all((p.width, p.height) == (640, 640) for p in sky)
     assert session.outcome["stop_photos"] == [p.file for p in stop_photos]
     assert session.outcome["sky_photos"] == [p.file for p in sky]
     travel = session._travel_bearing(session.candidates[0].along)
@@ -563,15 +564,6 @@ def test_submit_found_ends_the_search_and_photographs_the_stop(session):
     assert len(session.photos) <= MAX_IMAGES
     with pytest.raises(ToolError, match="over"):
         session.sweep(at_m=0)
-
-
-def test_with_free_images_the_stop_photos_are_1280_pixels(session):
-    session.__init__(session.world, session.run_dir, session.image_cache, session.metadata, session.fetch_image,
-                     session.confirmer, session.tile_source, free_images=True)
-    spot_and_confirm(session, fermata_or_bus_text="yes")
-    session.submit_found(1)
-    assert {(p.width, p.height) for p in session.photos if p.toward == "stop_photo"} == {(1280, 1280)}
-    assert {(p.width, p.height) for p in session.photos if p.toward == "sky"} == {(640, 640)}
 
 
 def test_the_stop_photos_are_kept_back_when_the_explorer_runs_out(session):
@@ -653,18 +645,20 @@ def test_the_briefing_names_the_same_road_driven_twice(tmp_path):
     assert "SAME ROAD TWICE" in make_session(tmp_path, out_and_back_world()).begin().text
 
 
-def test_zooms_are_paid_in_tiles_then_in_images(session):
+def test_zooms_are_tile_views_that_do_not_spend_images(session, monkeypatch):
+    from cotral_maintenance.explorer import session as module
+    monkeypatch.setattr(module, "MAX_TILES", 60)
     session.tile_source = FakeTiles()
     session.begin()
-    for i in range(MAX_TILES // 3):
+    for i in range(20):
         session.zoom(1, *at(session, 1, 20 + 30 * i, 330))
     zooms = session.photos[2:]
     assert all(z.source == "tiles" and z.tiles == 3 and (z.width, z.height) == ZOOM_SIZE for z in zooms)
-    assert zooms[0].heading == pytest.approx(session._camera(session.photos[0]).bearing_of(20) + 1.0)  # the nudge
-    assert len(session.tiles_paid) == 3 * (MAX_TILES // 3) and session.explore_used == 2
-    session.zoom(1, *at(session, 1, 600, 330))  # not enough tiles left: a narrow Static image instead
+    assert zooms[0].heading == pytest.approx(session._camera(session.photos[0]).bearing_of(20) + 1.0)
+    assert len(session.tiles_paid) == 60 and session.explore_used == 2
+    session.zoom(1, *at(session, 1, 600, 330))
     assert session.photos[-1].source == "static" and session.explore_used == 3
-    session.zoom(1, *at(session, 1, 20, 330))  # the same framing again: its tiles are already paid
+    session.zoom(1, *at(session, 1, 20, 330))
     assert session.photos[-1].source == "tiles" and session.photos[-1].tiles == 0
 
 
@@ -1650,23 +1644,22 @@ class NavyScanTiles(ScanTiles):
         return buffer.getvalue()
 
 
-def free_scanning_session(tmp_path, scanner, confirmer=None) -> Session:
+def navy_scanning_session(tmp_path, scanner, confirmer=None) -> Session:
     s = scanning_session(tmp_path, scanner, confirmer)
     s.tile_source = NavyScanTiles()
-    s.free_images = True
     return s
 
 
-def test_with_free_images_a_navy_patch_the_scanner_missed_is_zoomed(tmp_path):
-    s = free_scanning_session(tmp_path, FakeScanner())
+def test_a_navy_patch_the_scanner_missed_is_zoomed(tmp_path):
+    s = navy_scanning_session(tmp_path, FakeScanner())
     s.begin()
     assert s.scans[0]["navy"] and s.scans[0]["zooms"]
     zoom = s._photo(s.scans[0]["zooms"][0])
     assert abs(angle_diff(zoom.heading, s.scans[0]["navy"][0][0])) <= 1.5
 
 
-def test_with_free_images_a_weak_scanner_hit_on_navy_is_zoomed(tmp_path):
-    s = free_scanning_session(tmp_path, FakeScanner({1: [(500.0, 370.0, 0.1)]}))
+def test_a_weak_scanner_hit_on_navy_is_zoomed(tmp_path):
+    s = navy_scanning_session(tmp_path, FakeScanner({1: [(500.0, 370.0, 0.1)]}))
     s.begin()
     hit = next(h for p in s.scans[0]["pieces"] for h in p["hits"])
     assert hit[2] >= 0.5
@@ -1686,24 +1679,17 @@ class LowNavyScanTiles(NavyScanTiles):
         return buffer.getvalue()
 
 
-def test_with_free_images_navy_below_the_horizon_or_high_above_it_is_not_zoomed(tmp_path):
-    s = free_scanning_session(tmp_path, FakeScanner())
+def test_navy_below_the_horizon_or_high_above_it_is_not_zoomed(tmp_path):
+    s = navy_scanning_session(tmp_path, FakeScanner())
     s.tile_source = LowNavyScanTiles()
     s.begin()
     assert s.scans[0]["navy"] == [] and s.scans[0]["zooms"] == []
 
 
 def test_a_navy_patch_above_a_scanner_hit_on_the_same_bearing_is_still_zoomed(tmp_path):
-    s = free_scanning_session(tmp_path, FakeScanner({1: [(500.0, 900.0, 0.6)]}))
+    s = navy_scanning_session(tmp_path, FakeScanner({1: [(500.0, 900.0, 0.6)]}))
     s.begin()
     assert len(s.scans[0]["navy"]) == 1 and len(s.scans[0]["zooms"]) == 2
-
-
-def test_without_free_images_navy_is_ignored(tmp_path):
-    s = scanning_session(tmp_path, FakeScanner())
-    s.tile_source = NavyScanTiles()
-    s.begin()
-    assert s.scans[0]["navy"] == [] and s.scans[0]["zooms"] == []
 
 
 class FailingZoomTiles(ScanTiles):
@@ -1764,7 +1750,7 @@ def test_a_sweep_from_across_the_road_is_narrower_and_turned_further_along_it(se
 
 
 def test_navy_inside_something_that_blocks_the_kerb_is_not_zoomed(tmp_path):
-    s = free_scanning_session(tmp_path, FakeScanner(cover_photos={1}))
+    s = navy_scanning_session(tmp_path, FakeScanner(cover_photos={1}))
     s.begin()
     assert s.scans[0]["navy"] == []
 

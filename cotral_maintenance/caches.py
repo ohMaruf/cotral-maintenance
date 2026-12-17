@@ -2,7 +2,6 @@ import hashlib
 import sqlite3
 import threading
 from collections.abc import Callable
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,7 +9,7 @@ from pathlib import Path
 from .errors import NoImageryError, ServerError
 from .models import PanoMetadata
 
-FREE_PER_MONTH = {"static": 1_000, "tiles": 10_000, "places": 5_000}
+FREE_PER_MONTH = {"places": 5_000}
 
 
 def key_id(api_key: str) -> str:
@@ -85,27 +84,14 @@ class UsageLedger(_Db):
                                "PRIMARY KEY (month, key_id, api))")
         self.caps = {**FREE_PER_MONTH, **(caps or {})}
         self._reserved: dict[tuple[str, str, str], int] = {}
-        self._elsewhere: dict[tuple[str, str, str], int] = {}
 
-    def local(self, key: str, month: str | None = None) -> dict[str, int]:
+    def used(self, key: str, month: str | None = None) -> dict[str, int]:
         month = month or this_month()
         with self._lock:
             rows = self._conn.execute("SELECT api, used FROM usage WHERE month = ? AND key_id = ?",
                                       (month, key)).fetchall()
         return {api: 0 for api in self.caps} | dict(rows)
 
-    def used(self, key: str, month: str | None = None) -> dict[str, int]:
-        month = month or this_month()
-        return {api: n + self._elsewhere.get((month, key, api), 0) for api, n in self.local(key, month).items()}
-
-    def account_for(self, key: str, reported: dict[str, int], month: str | None = None) -> dict[str, int]:
-        month = month or this_month()
-        local = self.local(key, month)
-        elsewhere = {api: max(n - local.get(api, 0), 0) for api, n in reported.items()}
-        with self._lock:
-            for api, n in elsewhere.items():
-                self._elsewhere[(month, key, api)] = n
-        return elsewhere
 
     def remaining(self, key: str, month: str | None = None) -> dict[str, int]:
         month = month or this_month()
@@ -137,22 +123,7 @@ class UsageLedger(_Db):
                         "INSERT INTO usage VALUES (?, ?, ?, ?) ON CONFLICT (month, key_id, api) "
                         "DO UPDATE SET used = used + excluded.used", (reservation.month, reservation.key_id, api, n))
 
-    def record(self, key: str, api: str, n: int) -> None:
-        if n > 0:
-            self.settle(Reservation(key, this_month(), {}), {api: n})
-
 
 def open_metadata_cache(cache_dir: Path, lookup: Callable[[float, float, float], PanoMetadata],
                         name: str = "streetview_metadata.sqlite") -> MetadataCache:
     return MetadataCache(cache_dir / name, lookup)
-
-
-def import_json_metadata(json_path: Path, cache: MetadataCache) -> int:
-    import json
-
-    data = json.loads(json_path.read_text())
-    with cache._lock, closing(cache._conn.cursor()) as cur:
-        cur.executemany("INSERT OR IGNORE INTO metadata VALUES (?, ?, ?, ?, ?, ?)",
-                        [(k, v["pano_id"] if v else None, v["lat"] if v else None, v["lon"] if v else None,
-                          v.get("date") if v else None, v.get("copyright") if v else None) for k, v in data.items()])
-    return len(data)

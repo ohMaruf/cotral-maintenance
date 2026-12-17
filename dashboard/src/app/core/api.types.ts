@@ -9,7 +9,6 @@ export interface RouterState {
   concurrency: number;
   max_concurrency: number;
   profile: string | null;
-  images: 'browser' | 'google' | null;
   capture: { connected: boolean; slots: number } | null;
   counts: {
     queued: number;

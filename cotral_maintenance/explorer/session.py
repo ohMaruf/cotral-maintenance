@@ -60,20 +60,18 @@ SCAN_MARGIN_PX = 12
 SCAN_SCALE = 3.9
 SCAN_PIECE_PX = 1000
 SCAN_OVERLAP_PX = 120
-SCAN_HITS = 2
+SCAN_HITS = 6
 SCAN_ZOOM_SCORE = 0.5
 SCAN_NOTES = 3
 SCAN_SAME_DEG = 2.0
-MAX_SCAN_TILES = 350
+MAX_SCAN_TILES = 100000
 IMAGE_SIZE = (640, 640)
 SWEEP_FOV = 110.0
 SWEEP_TURNS = {"ahead": 50.0, "behind": 130.0}
 FAR_SIDE_M = 6.0
 FAR_SIDE_FOV = 75.0
 FAR_SIDE_TURNS = {"ahead": 40.0, "behind": 140.0}
-MAX_TILES = 60
-FREE_TILES = 100000
-SCAN_HITS_FREE = 6
+MAX_TILES = 100000
 SPOT_M = 8.0
 SPOT_VIEWS = 2
 NAVY_SPOTS = 4
@@ -168,7 +166,6 @@ class Photo:
     height: int = IMAGE_SIZE[1]
     shot: int = 0
     parent: int | None = None
-    billed: bool = True
     source: str = "static"
     tiles: int = 0
     strip: tuple[float, float] | None = None
@@ -201,12 +198,8 @@ class Session:
     def __init__(self, world: World, run_dir: Path, image_cache: Path, metadata: MetadataCache,
                  fetch_image: FetchImage, confirmer: Confirmer | None = None,
                  tiles: TileSource | None = None, harness: dict | None = None,
-                 aerial: Path | None = None, scanner: Scanner | None = None, free_images: bool = False) -> None:
+                 aerial: Path | None = None, scanner: Scanner | None = None) -> None:
         self.world = world
-        self.free_images = free_images
-        self.stop_photo_size = STOP_PHOTO_SIZE if free_images else IMAGE_SIZE
-        self.max_tiles = FREE_TILES if free_images else MAX_TILES
-        self.max_scan_tiles = FREE_TILES if free_images else MAX_SCAN_TILES
         self.run_dir = run_dir
         self.image_cache = image_cache
         self.metadata = metadata
@@ -257,10 +250,6 @@ class Session:
     @property
     def explore_used(self) -> int:
         return sum(1 for p in self.photos if p.source == "static" and p.toward not in ("stop_photo", "sky"))
-
-    @property
-    def billed(self) -> int:
-        return sum(1 for p in self.photos if p.billed)
 
 
     def begin(self) -> ToolResult:
@@ -565,7 +554,7 @@ class Session:
         if self.confirmer is not None and self.confirms >= MAX_CONFIRMS:
             return "budget spent: all confirmations used"
         can_look = self.explore_used < EXPLORE_IMAGES or (self.tile_source is not None
-                                                          and len(self.tiles_paid) + 2 <= self.max_tiles)
+                                                          and len(self.tiles_paid) + 2 <= MAX_TILES)
         unjudged = any(i not in self.judged and self._photo(i).toward in CLOSE_VIEWS
                        for c in self.candidates if c.status == "spotted" for i, _, _ in c.views)
         if not can_look and not unjudged:
@@ -840,7 +829,7 @@ class Session:
                        int((x1 - x0) * SCAN_SCALE), int((y1 - y0) * SCAN_SCALE))
         view = (pano_id, strip.heading, strip.pitch, strip.fov, strip.width, strip.height)
         new = self.tile_source.tiles(*view) - self.scan_tiles - self.tiles_paid
-        if len(self.scan_tiles) + len(new) > self.max_scan_tiles:
+        if len(self.scan_tiles) + len(new) > MAX_SCAN_TILES:
             return "used_up"
         return strip, view, new
 
@@ -884,7 +873,7 @@ class Session:
                 px = left + sx / GRID * (right - left)
                 py = sy / GRID * strip.height
                 value = score[0] if score else 1.0
-                if self.free_images and has_navy_near(image, px, py):
+                if has_navy_near(image, px, py):
                     value = max(value, SCAN_ZOOM_SCORE)
                 piece["hits"].append([strip.bearing_of(px), strip.elevation_of(py), value])
             hits += piece["hits"]
@@ -900,21 +889,20 @@ class Session:
         if not failed:
             photo.strip = (strip.bearing_of(0.0), strip.fov)
         navy = []
-        if self.free_images:
-            cover = [c for pc in pieces for c in pc["cover"]]
-            for s in navy_spots(image):
-                if strip.elevation_of(s.top) < NAVY_TOP_MIN_DEG or strip.elevation_of(s.y) > NAVY_CENTRE_MAX_DEG:
-                    continue
-                if any(angle_diff(strip.bearing_of(s.x), b0) % 360 <= width for b0, width in cover):
-                    continue
-                spot = [strip.bearing_of(s.x), strip.elevation_of(s.y), NAVY_SCORE]
-                if not any(abs(angle_diff(spot[0], h[0])) <= SCAN_SAME_DEG
-                           and abs(spot[1] - h[1]) <= NAVY_SAME_ELEVATION_DEG
-                           and (h in navy or h[2] >= SCAN_ZOOM_SCORE) for h in hits + navy):
-                    navy.append(spot)
-                if len(navy) >= NAVY_SPOTS:
-                    break
-            hits += navy
+        cover = [c for pc in pieces for c in pc["cover"]]
+        for s in navy_spots(image):
+            if strip.elevation_of(s.top) < NAVY_TOP_MIN_DEG or strip.elevation_of(s.y) > NAVY_CENTRE_MAX_DEG:
+                continue
+            if any(angle_diff(strip.bearing_of(s.x), b0) % 360 <= width for b0, width in cover):
+                continue
+            spot = [strip.bearing_of(s.x), strip.elevation_of(s.y), NAVY_SCORE]
+            if not any(abs(angle_diff(spot[0], h[0])) <= SCAN_SAME_DEG
+                       and abs(spot[1] - h[1]) <= NAVY_SAME_ELEVATION_DEG
+                       and (h in navy or h[2] >= SCAN_ZOOM_SCORE) for h in hits + navy):
+                navy.append(spot)
+            if len(navy) >= NAVY_SPOTS:
+                break
+        hits += navy
         record = {"photo": photo.index, "heading": strip.heading, "pitch": strip.pitch, "fov": strip.fov,
                   "width": strip.width, "height": strip.height, "tiles": len(new), "pieces": pieces, "zooms": [],
                   "navy": [h[:2] for h in navy]}
@@ -942,7 +930,7 @@ class Session:
             if h[2] < SCAN_ZOOM_SCORE:
                 if len(unlike) < SCAN_NOTES:
                     unlike.append(h)
-            elif len(kept) < (SCAN_HITS_FREE if self.free_images else SCAN_HITS):
+            elif len(kept) < SCAN_HITS:
                 kept.append(h)
 
         def where(bearing: float, elevation: float) -> str:
@@ -1128,12 +1116,12 @@ class Session:
                 parent: int | None = None) -> Photo:
         if self.tile_source is not None:
             h, pt, new = self.tile_source.plan(pano.pano_id, heading, pitch, fov, *ZOOM_SIZE, self.tiles_paid)
-            if len(self.tiles_paid) + len(new) <= self.max_tiles:
+            if len(self.tiles_paid) + len(new) <= MAX_TILES:
                 self.tiles_paid |= new
                 return self._shoot(pano, h, fov, pt, toward, along=along, parent=parent, source="tiles",
                                    tiles=len(new))
         if self.explore_used >= EXPLORE_IMAGES:
-            raise ToolError(f"no tiles and no images left for a close view ({len(self.tiles_paid)} of {self.max_tiles} "
+            raise ToolError(f"no tiles and no images left for a close view ({len(self.tiles_paid)} of {MAX_TILES} "
                             f"tiles, {EXPLORE_IMAGES} of {EXPLORE_IMAGES} images used)")
         return self._shoot(pano, heading, fov, pitch, toward, along=along, parent=parent)
 
@@ -1274,7 +1262,7 @@ class Session:
         return middle, fov
 
     def _narrow_note(self, p: Photo) -> str:
-        paid = (f"{p.tiles} tile{'s' if p.tiles != 1 else ''} ({self.max_tiles - len(self.tiles_paid)} left)"
+        paid = (f"{p.tiles} tile{'s' if p.tiles != 1 else ''} ({MAX_TILES - len(self.tiles_paid)} left)"
                 if p.source == "tiles" else "1 Static image (no tiles left)")
         return f"heading {p.heading:.0f}°, pitch {p.pitch:.0f}°, fov {p.fov:.0f}°, {p.width}x{p.height}, cost {paid}"
 
@@ -1402,7 +1390,6 @@ class Session:
         key = (f"{'t_' if source == 'tiles' else ''}{pano.pano_id}_{heading:.1f}_{fov:.1f}_{pitch:.1f}_"
                f"{width}x{height}.jpg")
         cached = self.image_cache / key
-        billed = tiles > 0 if source == "tiles" else not cached.is_file()
         if not cached.is_file():
             if source == "tiles":
                 write_atomic(cached, self.tile_source.render(pano.pano_id, heading, pitch, fov, width, height))
@@ -1413,7 +1400,7 @@ class Session:
         (self.run_dir / file).write_bytes(cached.read_bytes())
         _, offset = self._offset_at(self._xy(pano), along)
         photo = Photo(index, pano.pano_id, pano.date, along, offset, heading % 360, fov, pitch, toward, file,
-                      pano.lat, pano.lon, width, height, shot, parent, billed, source, tiles)
+                      pano.lat, pano.lon, width, height, shot, parent, source, tiles)
         self.photos.append(photo)
         return photo
 
@@ -1421,7 +1408,7 @@ class Session:
         source = self._photo(c.confirm_photo or c.views[-1][0])
         bearing = next((b for i, b, _ in c.views if i == source.index), source.heading)
         photos = [self._shoot(self._pano(source.pano_id), bearing, STOP_CONTEXT_FOV[0], 0.0, "stop_photo",
-                              along=source.along, size=self.stop_photo_size)]
+                              along=source.along, size=STOP_PHOTO_SIZE)]
         target = self.world.frame.to_xy(c.lat, c.lon)
         for back in (STOP_PHOTO_BACK_M, -STOP_PHOTO_BACK_M):
             wanted = self.world.path.point(c.along - back)
@@ -1432,7 +1419,7 @@ class Session:
                 heading = compass(target[0] - self._xy(pano)[0], target[1] - self._xy(pano)[1])
                 along = self.world.path.along_near(self._xy(pano), c.along, 40.0)
                 photos.append(self._shoot(pano, heading, STOP_CONTEXT_FOV[1], 0.0, "stop_photo", along=along,
-                                          size=self.stop_photo_size))
+                                          size=STOP_PHOTO_SIZE))
                 break
         return photos + self._photograph_sky(c, source.date)
 
@@ -1718,7 +1705,7 @@ class Session:
                                                               for s in sightings) + ".")
         lines.append("Panoramas: " + self._panorama_text())
         lines.append(f"Budget: {EXPLORE_IMAGES} wide images (the opening sweeps below included; 1 per sweep) for "
-                     f"looking broadly, {self.max_tiles} tiles for close views (a zoom or look_from costs about 2-4 tiles), "
+                     f"looking broadly, {MAX_TILES} tiles for close views (a zoom or look_from costs about 2-4 tiles), "
                      f"{MAX_CONFIRMS} confirmations (free).")
         lines.append(f"Below: the opening sweeps, taken for you (at most {MAX_OPENINGS}). First any aimed at "
                      "evidence other stops' searches left here (the same-name stop of the other direction found "
@@ -1807,7 +1794,7 @@ class Session:
         lik = self._likelihood()
         total = sum(lik)
         lines = [f"STATE: {EXPLORE_IMAGES - self.explore_used}/{EXPLORE_IMAGES} images, "
-                 f"{self.max_tiles - len(self.tiles_paid)}/{self.max_tiles} tiles, {MAX_CONFIRMS - self.confirms}/{MAX_CONFIRMS} "
+                 f"{MAX_TILES - len(self.tiles_paid)}/{MAX_TILES} tiles, {MAX_CONFIRMS - self.confirms}/{MAX_CONFIRMS} "
                  f"confirmations left.", f"- SEARCH RING: sweeps aim from {_m(self._ring_span()[0])} to "
                  f"{_m(self._ring_span()[1])} for now; {self._ring_text()}."]
         for state, label in (("seen_close", "seen close"),
@@ -1904,18 +1891,17 @@ class Session:
         return {
             "layout": "agent-explorer/1",
             "harness": self.harness,
-            "billed_requests": self.billed_requests(),
             "stop": {"stop_id": w.stop.stop_id, "name": w.stop.name, "lat": w.stop.lat, "lon": w.stop.lon},
             "started_at": self.started_at, "saved_at": utc_now(),
             "limits": list(w.limits), "max_photos": MAX_IMAGES,
-            "budget": {"unit": "images", "images": EXPLORE_IMAGES, "stop_photos": STOP_PHOTOS, "tiles": self.max_tiles,
+            "budget": {"unit": "images", "images": EXPLORE_IMAGES, "stop_photos": STOP_PHOTOS, "tiles": MAX_TILES,
                        "confirms": MAX_CONFIRMS,
                        "used": {"images": self.explore_used, "sweeps": self.sweeps,
                                 "zooms": sum(1 for p in self.photos if p.toward == "zoom"),
                                 "look_froms": sum(1 for p in self.photos if p.toward == "look_from"),
                                 "tiles": len(self.tiles_paid),
                                 "stop_photos": sum(1 for p in self.photos if p.toward in ("stop_photo", "sky")),
-                                "confirms": self.confirms, "billed": self.billed}},
+                                "confirms": self.confirms}},
             "path": [list(w.latlon(p)) for p in w.path.points], "start_s": w.path.start_s,
             "starts": [asdict(s) for s in w.starts], "hints": [asdict(h) for h in w.hints],
             "others": [asdict(o) for o in w.others], "found_others": [asdict(o) for o in w.found],
@@ -1933,10 +1919,6 @@ class Session:
             "scans": self.scans, "scan_tiles": len(self.scan_tiles), "sightings": self._seen_for_others(),
             "events": self.events, "outcome": self.outcome,
         }
-
-    def billed_requests(self) -> dict[str, int]:
-        return {"static": sum(1 for p in self.photos if p.source == "static" and p.billed),
-                "tiles": int(getattr(self.tile_source, "fetched", 0))}
 
     def save(self) -> None:
         (self.run_dir / "record.json").write_text(json.dumps(self.record(), indent=1, ensure_ascii=False))

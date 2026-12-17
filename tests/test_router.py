@@ -50,8 +50,8 @@ class FakeOpened:
         self.run = RunStore(root, create=True)
         self.all_stops = {r["stop_id"]: Stop(r["stop_id"], r["name"], r["gtfs_lat"], r["gtfs_lon"]) for r in ROWS}
         spec = SimpleNamespace(dialect="claude-code", concurrency=2)
-        self.ctx = SimpleNamespace(spec=spec, capturer=None, stop_event=threading.Event(), stop_reason="",
-                                   images="browser")
+        self.ctx = SimpleNamespace(spec=spec, capturer=SimpleNamespace(connected=False, slot_count=1),
+                                   stop_event=threading.Event(), stop_reason="")
         self.paths = SimpleNamespace(gtfs=root)
         self.req = SimpleNamespace(profile=SimpleNamespace(name="test"))
 

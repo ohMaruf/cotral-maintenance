@@ -5,11 +5,24 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from .models import PanoMetadata, View
-from .streetview import ImageSource
-from .tiles import MAX_ZOOM, PanoGeometry, TileSource
-
 JPEG_QUALITY = 92
+MAX_ZOOM = 5
+
+
+@dataclass(frozen=True)
+class PanoGeometry:
+    pano_id: str
+    image_width: int
+    image_height: int
+    tile_width: int
+    tile_height: int
+    heading: float
+    tilt: float
+    roll: float
+
+    def size_at(self, zoom: int) -> tuple[int, int]:
+        shift = MAX_ZOOM - zoom
+        return self.image_width >> shift, self.image_height >> shift
 
 
 def choose_zoom(geometry: PanoGeometry, pixels_per_degree: float) -> int:
@@ -88,62 +101,7 @@ def tiles_for_view(geometry: PanoGeometry, heading: float, pitch: float, fov: fl
     return {(s.zoom, int(col), row) for row in range(s.row_first, s.row_last + 1) for col in s.columns}
 
 
-def render_view(
-    source: TileSource,
-    geometry: PanoGeometry,
-    heading: float,
-    pitch: float,
-    fov: float,
-    width: int,
-    height: int,
-) -> Image.Image:
-    s = _sampling(geometry, heading, pitch, fov, width, height)
-    zoom, x0, y0, x1, y1, fx, fy = s.zoom, s.x0, s.y0, s.x1, s.y1, s.fx, s.fy
-    row_first, row_last, columns = s.row_first, s.row_last, s.columns
-    pano_w, _ = geometry.size_at(zoom)
-    tile_w, tile_h = geometry.tile_width, geometry.tile_height
-    band_top = row_first * tile_h
-    band = np.zeros(((row_last - row_first + 1) * tile_h, pano_w, 3), dtype=np.uint8)
-    for row in range(row_first, row_last + 1):
-        for col in columns:
-            tile = np.asarray(Image.open(io.BytesIO(
-                source.get_tile(geometry.pano_id, zoom, int(col), int(row))
-            )).convert("RGB"))
-            h = min(tile.shape[0], band.shape[0] - (row - row_first) * tile_h)
-            w = min(tile.shape[1], pano_w - col * tile_w)
-            top = (row - row_first) * tile_h
-            band[top:top + h, col * tile_w:col * tile_w + w] = tile[:h, :w]
-
-    y0, y1 = y0 - band_top, y1 - band_top
-    pixels = (
-        band[y0, x0] * (1 - fx) * (1 - fy)
-        + band[y0, x1] * fx * (1 - fy)
-        + band[y1, x0] * (1 - fx) * fy
-        + band[y1, x1] * fx * fy
-    )
-    return Image.fromarray(np.clip(pixels + 0.5, 0, 255).astype(np.uint8))
-
-
 def to_jpeg(image: Image.Image) -> bytes:
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=JPEG_QUALITY)
     return buffer.getvalue()
-
-
-class RenderedStreetView:
-    def __init__(self, metadata: ImageSource, tiles: TileSource) -> None:
-        self._metadata = metadata
-        self._tiles = tiles
-        self._geometry: dict[str, PanoGeometry] = {}
-
-    def get_metadata(self, lat: float, lon: float, radius_m: float) -> PanoMetadata:
-        return self._metadata.get_metadata(lat, lon, radius_m)
-
-    def get_image(self, pano_id: str, heading: float, view: View) -> bytes:
-        if pano_id not in self._geometry:
-            self._geometry[pano_id] = self._tiles.get_geometry(pano_id)
-        width, height = (int(n) for n in view.size.split("x"))
-        image = render_view(
-            self._tiles, self._geometry[pano_id], heading, view.pitch, view.fov, width, height
-        )
-        return to_jpeg(image)

@@ -191,7 +191,6 @@ export class MockBackend {
       concurrency: this.concurrency,
       max_concurrency: 16,
       profile: 'claude-haiku',
-      images: 'browser',
       capture: this.capture,
       counts: {
         queued: this.queue.filter((q) => q.state === 'queued').length,

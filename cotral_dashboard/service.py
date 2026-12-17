@@ -43,14 +43,13 @@ class Collected:
 
 class Service:
     def __init__(self, run: RunStore, run_name: str, all_stops: dict[str, Stop], live: LiveWork,
-                 router: "Router | None" = None, profile: str | None = None, images: str | None = None) -> None:
+                 router: "Router | None" = None, profile: str | None = None) -> None:
         self.run = run
         self.run_name = run_name
         self.all_stops = all_stops
         self.live = live
         self.router = router
         self.profile = profile
-        self.images = images
 
     @cached_property
     def stops_gzip(self) -> bytes:
@@ -242,5 +241,4 @@ class Service:
             concurrency=snapshot["concurrency"] if snapshot else 0,
             max_concurrency=snapshot["max_concurrency"] if snapshot else 0,
             profile=snapshot["profile"] if snapshot else self.profile,
-            images=snapshot["images"] if snapshot else self.images,
             capture=Capture(**capture) if capture else None, counts=counts)

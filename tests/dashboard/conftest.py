@@ -106,7 +106,7 @@ class FakeOpened:
         self.all_stops = all_stops()
         spec = SimpleNamespace(dialect="claude-code", concurrency=2)
         self.ctx = SimpleNamespace(spec=spec, capturer=SimpleNamespace(connected=True, slot_count=4),
-                                   stop_event=threading.Event(), stop_reason="", images="browser")
+                                   stop_event=threading.Event(), stop_reason="")
         self.paths = SimpleNamespace(gtfs=run.root)
         self.req = SimpleNamespace(profile=SimpleNamespace(name="test"))
 
@@ -144,7 +144,7 @@ def router_service(run, gate):
     router = Router(opened, concurrency=2)
     router.pause()
     router.start()
-    yield Service(run, "run", opened.all_stops, LiveWork(run.root), router, "test", "browser")
+    yield Service(run, "run", opened.all_stops, LiveWork(run.root), router, "test")
     gate.set()
     router.close()
 

@@ -10,7 +10,7 @@ UI_PORT=4200
 usage="usage: ./start.sh [--prod] --run runs/<RUN> [--port N] [--bff-port N] [--no-router] [BFF options]
   dev: BFF on :8765 and the Angular dev server on :4200 (/api proxied); --prod: build the app, the BFF serves it
   --run falls back to \$COTRAL_DASHBOARD_RUN; --no-router shows the run without hosting the router
-  other options (--profile, --images, --concurrency, --max-turns, --host) go to cotral_dashboard serve"
+  other options (--profile, --concurrency, --max-turns, --host) go to cotral_dashboard serve"
 
 mode=dev
 if [[ ${1:-} == --prod ]]; then mode=prod; shift; fi

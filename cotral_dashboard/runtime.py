@@ -23,7 +23,7 @@ def open_view_only(settings: Settings, paths: Paths) -> Iterator[Service]:
     root = repo_path(settings.run).resolve()
     run = ReadOnlyRunStore(root)
     try:
-        yield Service(run, root.name, load_all_stops(paths), LiveWork(root), None, settings.profile, None)
+        yield Service(run, root.name, load_all_stops(paths), LiveWork(root), None, settings.profile)
     finally:
         run.close()
 
@@ -34,7 +34,7 @@ def open_with_router(settings: Settings, paths: Paths) -> Iterator[Service]:
     if (paths.runs / root.name).resolve() != root:
         raise RunStoreError(f"{root} is not inside the runs directory {paths.runs}")
     request = RunRequest(run_id=root.name, profile=load_profile(paths, settings.profile), stops=None,
-                         phases=("ingest", "explore"), images=settings.images, max_turns=settings.max_turns)
+                         phases=("ingest", "explore"), max_turns=settings.max_turns)
     opened = open_run(request, paths)
     status = "error"
     router: Router | None = None
@@ -42,8 +42,7 @@ def open_with_router(settings: Settings, paths: Paths) -> Iterator[Service]:
         prepare(opened, [])
         router = Router(opened, settings.concurrency)
         router.start()
-        yield Service(opened.run, root.name, opened.all_stops, LiveWork(root), router, request.profile.name,
-                      settings.images)
+        yield Service(opened.run, root.name, opened.all_stops, LiveWork(root), router, request.profile.name)
         status = "ok"
     finally:
         if router is not None:

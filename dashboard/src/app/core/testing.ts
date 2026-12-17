@@ -16,7 +16,6 @@ export function routerState(over: Partial<RouterState> = {}): RouterState {
     concurrency: 4,
     max_concurrency: 16,
     profile: 'claude-haiku',
-    images: 'browser',
     capture: { connected: true, slots: 4 },
     counts: {
       queued: 0,

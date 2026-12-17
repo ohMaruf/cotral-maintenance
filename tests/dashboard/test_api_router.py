@@ -10,7 +10,7 @@ def states(client):
 def test_state_with_router(router_client):
     state = router_client.get("/api/state").json()
     assert state["router"] is True and state["paused"] is True and state["concurrency"] == 2
-    assert state["profile"] == "test" and state["images"] == "browser"
+    assert state["profile"] == "test"
     assert state["capture"] == {"connected": True, "slots": 4}
 
 

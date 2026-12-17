@@ -38,16 +38,16 @@ def test_profile_errors_are_explained(tmp_path):
 
 
 def test_ledger_reserves_the_worst_case_and_settles_the_real_cost(tmp_path):
-    ledger = UsageLedger(tmp_path / "u.sqlite", {"static": 30})
+    ledger = UsageLedger(tmp_path / "u.sqlite", {"places": 30})
     k = key_id("secret")
     assert "secret" not in k
-    r1 = ledger.reserve(k, {"static": 22})
+    r1 = ledger.reserve(k, {"places": 22})
     with pytest.raises(BudgetExhausted):
-        ledger.reserve(k, {"static": 22})  # 22 reserved of 30: another stop could go over
-    ledger.settle(r1, {"static": 5})
-    assert ledger.used(k)["static"] == 5
-    assert ledger.remaining(k)["static"] == 25
-    ledger.reserve(k, {"static": 22})
+        ledger.reserve(k, {"places": 22})
+    ledger.settle(r1, {"places": 5})
+    assert ledger.used(k)["places"] == 5
+    assert ledger.remaining(k)["places"] == 25
+    ledger.reserve(k, {"places": 22})
 
 
 def test_metadata_cache_remembers_misses_and_is_thread_safe(tmp_path):

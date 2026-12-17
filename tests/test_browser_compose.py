@@ -4,8 +4,7 @@ import pytest
 from cotral_maintenance.browser.compose import (
     MAX_VFOV, MIN_VFOV, Capture, Shot, Target, compose, plan, vertical_fov, viewport_for,
 )
-from cotral_maintenance.render import render_view
-from tests.test_render import FakeTiles, geometry
+from tests.panorama import FakeTiles, geometry, render_view
 
 SCALE = 0.5
 

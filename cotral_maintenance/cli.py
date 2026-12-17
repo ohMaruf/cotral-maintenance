@@ -4,10 +4,9 @@ import logging
 import sys
 from pathlib import Path
 
-from .caches import UsageLedger, key_id, this_month
 from .errors import ApiError, CotralMaintenanceError
 from .logging_setup import setup_logging
-from .settings import DEFAULT_PROFILE, GoogleKey, Paths, load_profile
+from .settings import DEFAULT_PROFILE, Paths, load_profile
 from .stops import is_cotral_stop, load_stops, sample_order, select_stops
 
 logger = logging.getLogger(__name__)
@@ -53,16 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="comma-separated subset of ingest,explore,score (default: all)")
     run.add_argument("--chunk", type=_positive, default=50, help="stops explored before scoring them (default 50)")
     run.add_argument("--force", action="append", default=[], choices=["ingest", "explore", "score"],
-                     help="redo this phase (and the later ones) for the selected stops; explore is billed")
-    run.add_argument("--cap", action="append", default=[], metavar="API=N",
-                     help="monthly cap of billed requests per API key: static, tiles, places "
-                          "(default: Google's free tiers 1000, 10000, 5000)")
-    run.add_argument("--local-usage", action="store_true",
-                     help="count only this machine's Google requests against the caps, without asking Google "
-                          "(default: read the project's real counts for the month from Cloud Monitoring)")
-    run.add_argument("--images", choices=["google", "browser"], default="google",
-                     help="where Street View images come from: Google's paid APIs, or the Maps website in Chrome "
-                          "through the capture extension (free; someone must keep that window visible)")
+                     help="redo this phase (and the later ones) for the selected stops")
     run.add_argument("--allow-new-gtfs", action="store_true", help="accept a GTFS feed that changed since the run began")
     run.add_argument("--max-turns", type=int, default=None, metavar="N",
                      help="end each stop's search after N explorer turns (default 10)")
@@ -91,8 +81,6 @@ def build_parser() -> argparse.ArgumentParser:
     unbundle.add_argument("archive", type=Path)
     unbundle.add_argument("--replace", action="store_true", help="update an existing run from the bundle")
 
-    usage = sub.add_parser("usage", help="billed Google requests this month")
-    usage.add_argument("--month", default=None)
     return parser
 
 
@@ -105,16 +93,6 @@ def select(args: argparse.Namespace, paths: Paths):
     in_scope = stops if args.include_shared else [s for s in stops if is_cotral_stop(s)]
     ordered = sample_order(in_scope, args.seed)
     return ordered if args.all else ordered[: args.limit]
-
-
-def parse_caps(values: list[str]) -> dict[str, int]:
-    caps = {}
-    for v in values:
-        api, _, n = v.partition("=")
-        if api not in ("static", "tiles", "places") or not n.isdigit():
-            raise ValueError(f"--cap {v}: expected static=N, tiles=N or places=N")
-        caps[api] = int(n)
-    return caps
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -177,9 +155,8 @@ def cmd_run(args, paths: Paths) -> int:
     if unknown:
         raise ValueError(f"unknown phases: {', '.join(sorted(unknown))}")
     req = RunRequest(run_id=args.run_id, profile=load_profile(paths, args.profile), stops=select(args, paths),
-                     phases=phases, chunk=args.chunk, force=tuple(args.force), caps=parse_caps(args.cap),
-                     allow_new_gtfs=args.allow_new_gtfs, allow_mixed=args.allow_mixed, max_turns=args.max_turns,
-                     local_usage=args.local_usage, images=args.images)
+                     phases=phases, chunk=args.chunk, force=tuple(args.force),
+                     allow_new_gtfs=args.allow_new_gtfs, allow_mixed=args.allow_mixed, max_turns=args.max_turns)
     counts = run_pipeline(req, paths)
     print(json.dumps(counts, indent=1))
     return EXIT_OK
@@ -230,27 +207,8 @@ def cmd_unbundle(args, paths: Paths) -> int:
     return EXIT_OK
 
 
-def cmd_usage(args, paths: Paths) -> int:
-    from . import google_usage
-
-    ledger = UsageLedger(paths.cache / "usage.sqlite")
-    key = key_id(GoogleKey.from_env().api_key)
-    month = args.month or this_month()
-    out: dict = {"month": month, "key": key, "this_machine": ledger.local(key, month)}
-    if month == this_month() and google_usage.configured():
-        reported = google_usage.fetch()
-        ledger.account_for(key, reported.used, month)
-        out["google"] = {"project": reported.project, "since": reported.since.isoformat(), "billed": reported.used,
-                         "by_method": {f"{s} {m}": n for (s, m), n in sorted(reported.methods.items())
-                                       if s in google_usage.SERVICES}}
-    used = ledger.used(key, month)
-    out |= {"used": used, "cap": ledger.caps, "left": {k: ledger.caps[k] - used.get(k, 0) for k in ledger.caps}}
-    print(json.dumps(out, indent=1))
-    return EXIT_OK
-
-
 COMMANDS = {"inputs": cmd_inputs, "osm": cmd_osm, "run": cmd_run, "status": cmd_status, "export": cmd_export,
-            "merge": cmd_merge, "bundle": cmd_bundle, "unbundle": cmd_unbundle, "usage": cmd_usage}
+            "merge": cmd_merge, "bundle": cmd_bundle, "unbundle": cmd_unbundle}
 
 if __name__ == "__main__":
     sys.exit(main())

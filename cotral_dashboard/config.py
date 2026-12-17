@@ -16,7 +16,6 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8765
     profile: str | None = None
-    images: str = "browser"
     concurrency: int | None = None
     max_turns: int | None = None
     router: bool = True

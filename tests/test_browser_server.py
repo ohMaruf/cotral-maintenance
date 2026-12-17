@@ -13,8 +13,7 @@ from websockets.sync.client import connect
 from cotral_maintenance.browser.compose import Shot
 from cotral_maintenance.browser.server import CaptureError, CaptureServer
 from cotral_maintenance.browser.views import BrowserViews
-from cotral_maintenance.render import render_view
-from tests.test_render import FakeTiles, geometry
+from tests.panorama import FakeTiles, geometry, render_view
 
 DPR = 0.5
 
@@ -81,7 +80,6 @@ def test_browser_views_compose_the_view_the_tiles_would_give(server):
     assert all(15 <= r["vfov"] <= 90 for r in extension.requests)
     assert np.abs(got - want)[..., :2].mean() < 2.0
     assert views.dates == {"pano": "ago 2025"}
-    assert views.fetched == 0
 
 
 def test_browser_views_count_tiles_like_the_tile_source_for_the_budget(server):

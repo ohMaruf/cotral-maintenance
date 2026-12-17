@@ -12,7 +12,7 @@ def test_state_view_only(view_client, run):
     state = view_client.get("/api/state").json()
     assert state["router"] is False and state["run"] == "run"
     assert state["counts"]["explored"] == 1 and state["counts"]["found"] == 1
-    assert state["capture"] is None and state["images"] is None
+    assert state["capture"] is None
 
 
 def test_queue_is_empty(view_client):

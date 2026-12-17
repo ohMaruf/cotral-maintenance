@@ -68,7 +68,7 @@ def test_scores_are_readable(run):
     assert worst[L.RANKING_HEADERS["condition"]].value == 20
     assert worst[L.RANKING_HEADERS["level"]].value == "Very poor"
     assert worst[L.RANKING_HEADERS["shelter"]].value == L.MISSING_ELEMENT
-    assert worst[L.RANKING_HEADERS["seating"]].value == 75
+    assert worst[L.RANKING_HEADERS["seating"]].value == 3
     assert worst[L.RANKING_HEADERS["missing"]].value == "Shelter, Street lamp"
 
 

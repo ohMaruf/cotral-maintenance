@@ -1,16 +1,18 @@
 import { CliStatus, SettingsView } from '../core/api.types';
 
+const REACH = [
+  100, 130, 130, 169, 169, 220, 220, 286, 286, 371, 371, 483, 483, 600, 600, 600, 600, 600, 600,
+  600, 600, 600, 600, 600, 600, 600,
+];
+
 export function mockSettingsView(): SettingsView {
   return {
     configured: false,
-    current: {
-      explorer: { cli: 'claude-code', model: 'claude-haiku' },
-      scorer: { cli: 'claude-code', model: 'claude-sonnet' },
-      max_turns: 10,
-    },
+    current: { cli: 'claude-code', explorer_model: 'haiku', scorer_model: 'sonnet', max_turns: 10 },
     defaults: {
-      explorer: { cli: 'claude-code', model: 'claude-haiku' },
-      scorer: { cli: 'claude-code', model: 'claude-sonnet' },
+      cli: 'claude-code',
+      explorer_model: 'haiku',
+      scorer_model: 'sonnet',
       max_turns: 10,
     },
     clis: [
@@ -20,63 +22,88 @@ export function mockSettingsView(): SettingsView {
     ],
     models: [
       {
-        id: 'claude-haiku',
+        id: 'haiku',
         cli: 'claude-code',
         label: 'Claude Haiku',
-        description: 'Fast and light on your subscription.',
+        description: 'Fast, and light on your Claude usage limits',
         tier: 'light',
         recommended_for: ['explorer'],
       },
       {
-        id: 'claude-sonnet',
+        id: 'sonnet',
         cli: 'claude-code',
         label: 'Claude Sonnet',
-        description: 'Careful and balanced.',
+        description: 'More careful, slower, uses more of your limits',
         tier: 'strong',
         recommended_for: ['scorer'],
       },
       {
-        id: 'claude-opus',
+        id: 'opus',
         cli: 'claude-code',
         label: 'Claude Opus',
-        description: 'The most capable, and the heaviest on your subscription.',
-        tier: 'strong',
+        description:
+          'The most capable, but much heavier on your Claude usage limits: a few stops can use up a session',
+        tier: 'top',
         recommended_for: [],
       },
       {
-        id: 'gpt-terra-mini',
+        id: 'gpt-6-luna',
         cli: 'codex',
-        label: 'GPT Terra Mini',
-        description: 'Fast and light on your subscription.',
+        label: 'GPT-6 Luna',
+        description: 'Fast, and light on your ChatGPT usage limits',
         tier: 'light',
         recommended_for: ['explorer'],
       },
       {
-        id: 'gpt-terra',
+        id: 'gpt-6.1-terra',
         cli: 'codex',
-        label: 'GPT Terra',
-        description: 'Careful and balanced.',
+        label: 'GPT-6.1 Terra',
+        description: 'More careful, slower, uses more of your limits',
         tier: 'strong',
         recommended_for: ['scorer'],
       },
       {
-        id: 'gemini-flash',
+        id: 'gpt-6.1-sol',
+        cli: 'codex',
+        label: 'GPT-6.1 Sol',
+        description:
+          'The most capable, but much heavier on your ChatGPT usage limits: a few stops can use up a session',
+        tier: 'top',
+        recommended_for: [],
+      },
+      {
+        id: 'gemini-4-hydrogen-low',
         cli: 'agy',
-        label: 'Gemini Flash',
-        description: 'Fast and light on your subscription.',
+        label: 'Gemini 4 Hydrogen',
+        description: 'Fast, and light on your Gemini usage limits',
         tier: 'light',
         recommended_for: ['explorer'],
       },
       {
-        id: 'gemini-pro',
+        id: 'gemini-4-neon-low',
         cli: 'agy',
-        label: 'Gemini Pro',
-        description: 'Careful and balanced.',
+        label: 'Gemini 4 Neon',
+        description: 'More careful, slower, uses more of your limits',
         tier: 'strong',
         recommended_for: ['scorer'],
+      },
+      {
+        id: 'gemini-4-argon-low',
+        cli: 'agy',
+        label: 'Gemini 4 Argon',
+        description:
+          'The most capable, but much heavier on your Gemini usage limits: a few stops can use up a session',
+        tier: 'top',
+        recommended_for: [],
       },
     ],
-    turns: { min: 5, max: 30, default: 10, search_limit_m: 600 },
+    turns: {
+      min: 5,
+      max: 30,
+      default: 10,
+      search_limit_m: 600,
+      reach_m: Object.fromEntries(REACH.map((m, i) => [String(5 + i), m])),
+    },
     live: false,
     running_with_other_settings: 0,
   };
@@ -92,7 +119,7 @@ export function mockCliStatus(): CliStatus[] {
       installed: true,
       logged_in: true,
       detail: '',
-      models: ['gemini-flash'],
+      models: ['gemini-4-hydrogen-low'],
       checked_at,
     },
   ];

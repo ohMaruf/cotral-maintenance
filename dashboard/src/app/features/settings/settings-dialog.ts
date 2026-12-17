@@ -36,8 +36,6 @@ import { SettingsForm } from './settings-form';
       @if (ui.settingsOpen() && settings.view(); as view) {
         <app-settings-form
           [view]="view"
-          submitLabel="Save"
-          [cancellable]="true"
           (saved)="ui.settingsOpen.set(false)"
           (cancelled)="ui.settingsOpen.set(false)"
         />

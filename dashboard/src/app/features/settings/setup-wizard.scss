@@ -1,0 +1,297 @@
+:host {
+  display: grid;
+  gap: 28px;
+}
+
+ol {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  position: relative;
+  padding-top: 14px;
+  border-top: 3px solid var(--line-strong);
+  transition: border-color 200ms var(--ease);
+
+  &.done,
+  &.current {
+    border-color: var(--accent);
+  }
+}
+
+.item,
+li button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+
+li button {
+  position: relative;
+  color: var(--ink);
+  cursor: pointer;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -14px -4px -8px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+}
+
+.current .item {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.dot {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+}
+
+.current .dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.done .dot {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+form {
+  display: grid;
+  gap: 24px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.count {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+h2 {
+  margin-top: 4px;
+  font-size: 22px;
+  text-wrap: balance;
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.lead {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.55;
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+
+.body {
+  display: grid;
+  gap: 16px;
+  animation: enter 220ms var(--ease);
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.warn {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--notfound);
+  font-size: 14px;
+  line-height: 1.5;
+
+  svg {
+    flex: none;
+    margin-top: 3px;
+  }
+}
+
+.review {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+
+  > div {
+    display: grid;
+    grid-template-columns: 120px 1fr auto;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+
+    & + div {
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  dt {
+    color: var(--ink-2);
+    font-size: 14px;
+  }
+
+  dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+  }
+}
+
+.with-logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.change {
+  position: relative;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -10px -4px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ink);
+    border-radius: 4px;
+  }
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--found-soft);
+  color: var(--found);
+
+  &.strong {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  &.top {
+    background: var(--notfound-soft);
+    color: var(--notfound);
+  }
+}
+
+.error {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--error-soft);
+  color: var(--error);
+  font-size: 15px;
+
+  svg {
+    flex: none;
+    margin-top: 3px;
+  }
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.big {
+  height: 40px;
+  padding: 0 20px;
+  font-size: 15px;
+}
+
+.spin {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (max-width: 560px) {
+  form {
+    padding: 18px;
+  }
+  .text {
+    display: none;
+  }
+  .current .text {
+    display: inline;
+  }
+  .review > div {
+    grid-template-columns: 1fr auto;
+
+    dt {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .body {
+    animation: none;
+  }
+  li {
+    transition: none;
+  }
+}

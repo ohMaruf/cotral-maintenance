@@ -1,133 +1,92 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  computed,
   inject,
   input,
   linkedSignal,
   output,
   signal,
 } from '@angular/core';
-import {
-  LucideCircleAlert,
-  LucideCircleCheck,
-  LucideLoaderCircle,
-  LucideRefreshCw,
-  LucideTriangleAlert,
-} from '@lucide/angular';
-import { AgentRole, AgentSettings, CliId, SettingsView } from '../../core/api.types';
+import { LucideCircleAlert, LucideLoaderCircle } from '@lucide/angular';
+import { AgentSettings, SettingsView } from '../../core/api.types';
 import { SettingsStore } from '../../core/settings.store';
-import {
-  modelsFor,
-  nextStep,
-  planMayLack,
-  pluralStops,
-  readiness,
-  readinessLabel,
-  recommendedFor,
-} from '../../core/settings-text';
-
-interface RoleCopy {
-  role: AgentRole;
-  title: string;
-  text: string;
-}
-
-const ROLES: RoleCopy[] = [
-  {
-    role: 'explorer',
-    title: 'Exploration agent',
-    text: 'Looks around the street photos near each stop to find where its sign really is.',
-  },
-  {
-    role: 'scorer',
-    title: 'Scoring agent',
-    text: 'Studies the photos of a stop it found and judges how much the stop needs maintenance.',
-  },
-];
+import { pluralStops } from '../../core/settings-text';
+import { ModelPicker } from './model-picker';
+import { ServicePicker } from './service-picker';
+import { TurnsPicker } from './turns-picker';
 
 @Component({
   selector: 'app-settings-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    LucideCircleAlert,
-    LucideCircleCheck,
-    LucideLoaderCircle,
-    LucideRefreshCw,
-    LucideTriangleAlert,
-  ],
-  templateUrl: './settings-form.html',
+  imports: [LucideCircleAlert, LucideLoaderCircle, ModelPicker, ServicePicker, TurnsPicker],
+  template: `
+    <form (submit)="submit($event)" novalidate>
+      <section aria-labelledby="service-title">
+        <h2 id="service-title">Your AI</h2>
+        <p class="hint">
+          Pick the AI you already pay for. It works through an app on this computer, using your own
+          subscription.
+        </p>
+        <app-service-picker [view]="view()" [(draft)]="draft" />
+      </section>
+      <section aria-labelledby="models-title">
+        <h2 id="models-title">Models</h2>
+        <app-model-picker [view]="view()" [(draft)]="draft" />
+      </section>
+      <section aria-labelledby="turns-title">
+        <h2 id="turns-title">Turns per stop</h2>
+        <p class="hint">
+          How many steps the AI may take to find one stop. It starts at the stop's expected position
+          and widens its search as it looks around, so more turns let it search further. More turns
+          also take longer and use more of your subscription.
+        </p>
+        <app-turns-picker [view]="view()" [(draft)]="draft" />
+      </section>
+
+      @if (view().live) {
+        <p class="live">
+          <svg lucideCircleAlert size="15" aria-hidden="true"></svg>
+          <span>
+            Stops being searched right now finish with the old settings. New stops use the new ones.
+            @if (view().running_with_other_settings > 0) {
+              {{ stopsText(view().running_with_other_settings) }} still using older settings.
+            }
+          </span>
+        </p>
+      }
+
+      @if (error(); as message) {
+        <p class="error" role="alert">
+          <svg lucideCircleAlert size="16" aria-hidden="true"></svg>
+          {{ message }}
+        </p>
+      }
+
+      <div class="actions">
+        <button type="button" class="btn big" (click)="cancelled.emit()">Cancel</button>
+        <button type="submit" class="btn primary big" [disabled]="busy()">
+          @if (busy()) {
+            <svg lucideLoaderCircle size="15" class="spin" aria-hidden="true"></svg>
+          }
+          Save
+        </button>
+      </div>
+    </form>
+  `,
   styleUrl: './settings-form.scss',
 })
 export class SettingsForm {
   private readonly settings = inject(SettingsStore);
 
   readonly view = input.required<SettingsView>();
-  readonly submitLabel = input('Save');
-  readonly cancellable = input(false);
   readonly saved = output<void>();
   readonly cancelled = output<void>();
 
-  protected readonly roles = ROLES;
   protected readonly draft = linkedSignal<AgentSettings>(() =>
     structuredClone(this.view().current),
   );
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly statuses = this.settings.clis;
-  protected readonly checking = this.settings.checking;
-
-  protected readonly rows = computed(() => {
-    const statuses = this.statuses();
-    return this.view().clis.map((cli) => {
-      const state = readiness(statuses?.find((s) => s.cli === cli.id));
-      return { cli, state, label: readinessLabel(state), step: nextStep(state, cli) };
-    });
-  });
-
-  constructor() {
-    void this.settings.checkClis(false);
-  }
-
-  protected modelsOf(role: AgentRole) {
-    return modelsFor(this.view().models, this.draft()[role].cli);
-  }
-
-  protected isRecommended(role: AgentRole, recommended: AgentRole[]): boolean {
-    return recommended.includes(role);
-  }
-
-  protected lacksPlan(role: AgentRole): boolean {
-    const choice = this.draft()[role];
-    const status = this.statuses()?.find((s) => s.cli === choice.cli);
-    return planMayLack(
-      status,
-      this.view().models.find((m) => m.id === choice.model),
-    );
-  }
-
-  protected stateOf(role: AgentRole) {
-    const cli = this.draft()[role].cli;
-    return this.rows().find((r) => r.cli.id === cli);
-  }
-
-  protected chooseService(role: AgentRole, cli: CliId): void {
-    if (this.draft()[role].cli === cli) return;
-    const model = recommendedFor(this.view().models, cli, role);
-    this.draft.update((d) => ({ ...d, [role]: { cli, model } }));
-  }
-
-  protected chooseModel(role: AgentRole, model: string): void {
-    this.draft.update((d) => ({ ...d, [role]: { ...d[role], model } }));
-  }
-
-  protected setTurns(value: string): void {
-    this.draft.update((d) => ({ ...d, max_turns: Number(value) }));
-  }
-
-  protected recheck(): void {
-    void this.settings.checkClis(true);
-  }
 
   protected stopsText(count: number): string {
     return pluralStops(count);

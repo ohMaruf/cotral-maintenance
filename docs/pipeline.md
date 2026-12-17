@@ -20,11 +20,11 @@ Stops go in chunks (`--chunk`, default 50): explore a chunk, score it, write `re
 
 ## Models: agent settings
 
-Three settings, from a fixed catalogue in `cotral_maintenance/settings.py`: the exploration agent and the
-scoring agent (each a CLI, `claude-code` (`claude -p`), `codex` (`codex exec`) or `agy` (`agy -p`), and one of
-its models), and the explorer's turns per stop. `cotral run` takes `--explorer`, `--scorer` and `--max-turns`;
+Settings, from a fixed catalogue in `cotral_maintenance/settings.py`: one CLI for exploring and scoring,
+`claude-code` (`claude -p`), `codex` (`codex exec`) or `agy` (`agy -p`), a model of it for each, and the explorer's
+turns per stop. `cotral run` takes `--cli`, `--explorer`, `--scorer` and `--max-turns`;
 the dashboard sets them from its settings page, live: a stop already being explored keeps the settings it
-started with. The last used values are kept in `runs/settings.json`. The explorer drives the harness over MCP;
+started with. The last used values are kept in the run's `settings.json`. The explorer drives the harness over MCP;
 the confirmer and the scanner are fresh calls to the same model; the scorer answers each question set in JSON.
 Every call runs at the lowest effort. Every result records the CLI, the model, the CLI's version and the effort.
 

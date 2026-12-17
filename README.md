@@ -18,15 +18,16 @@ More detail: [docs/pipeline.md](docs/pipeline.md) (phases, run format, scores, v
 
 ## AI agents
 
-Three settings, chosen in the dashboard (or with `cotral run --explorer MODEL --scorer MODEL --max-turns N`):
-the model that explores (it also confirms and scans), the model that scores, and the explorer's turns per stop.
-The last used values are kept in `runs/settings.json`; a fresh install uses Haiku, Sonnet and 10 turns.
+Settings, chosen in the dashboard's setup (or with `cotral run --cli CLI --explorer MODEL --scorer MODEL --max-turns N`):
+the AI service (one for exploring and scoring), the model that explores (it also confirms and scans), the model that
+scores, and the explorer's turns per stop. The last used values are kept in the run's `settings.json`
+(`runs/default/settings.json`); a fresh install uses Claude with Haiku, Sonnet and 10 turns.
 
-| CLI | Explores (recommended) | Scores (recommended) |
-|---|---|---|
-| `claude -p` (Claude Code login) | `haiku` | `sonnet` |
-| `codex exec` (ChatGPT login) | `gpt-6-luna` | `gpt-6.1-terra` |
-| `agy -p` (Antigravity login; `$AGY`, else `agy` on the PATH, else the one in Gemini.app) | `gemini-4-hydrogen-low` | `gemini-4-neon-low` |
+| CLI | Explores (recommended) | Scores (recommended) | Top tier (not recommended) |
+|---|---|---|---|
+| `claude -p` (Claude Code login) | `haiku` | `sonnet` | `opus` |
+| `codex exec` (ChatGPT login) | `gpt-6-luna` | `gpt-6.1-terra` | `gpt-6.1-sol` |
+| `agy -p` (Antigravity login; `$AGY`, else `agy` on the PATH, else the one in Gemini.app) | `gemini-4-hydrogen-low` | `gemini-4-neon-low` | `gemini-4-argon-low` |
 
 Either model of a CLI can take either role, and the two roles may use different CLIs. Every call runs at the
 lowest effort.

@@ -177,14 +177,10 @@ export type StopRow = [stop_id: string, name: string, lat: number, lon: number];
 export type CliId = 'claude-code' | 'codex' | 'agy';
 export type AgentRole = 'explorer' | 'scorer';
 
-export interface AgentChoice {
-  cli: CliId;
-  model: string;
-}
-
 export interface AgentSettings {
-  explorer: AgentChoice;
-  scorer: AgentChoice;
+  cli: CliId;
+  explorer_model: string;
+  scorer_model: string;
   max_turns: number;
 }
 
@@ -200,7 +196,7 @@ export interface ModelOption {
   cli: CliId;
   label: string;
   description: string;
-  tier: 'light' | 'strong';
+  tier: 'light' | 'strong' | 'top';
   recommended_for: AgentRole[];
 }
 
@@ -209,6 +205,7 @@ export interface TurnLimits {
   max: number;
   default: number;
   search_limit_m: number;
+  reach_m: Record<string, number>;
 }
 
 export interface SettingsView {

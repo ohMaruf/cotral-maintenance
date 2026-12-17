@@ -1,0 +1,54 @@
+:host {
+  display: grid;
+  gap: 16px;
+}
+
+.head {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.choices {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+.choice {
+  gap: 8px;
+  padding: 16px;
+}
+
+.name {
+  gap: 10px;
+  font-size: 17px;
+}
+
+.via {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-3);
+
+  &.ready {
+    color: var(--found);
+  }
+
+  &.not-installed,
+  &.signed-out {
+    color: var(--error);
+  }
+
+  &.unknown {
+    color: var(--notfound);
+  }
+}

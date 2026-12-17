@@ -1,4 +1,13 @@
-import { AgentRole, CliOption, CliStatus, ModelOption } from './api.types';
+import {
+  AgentRole,
+  AgentSettings,
+  CliId,
+  CliOption,
+  CliStatus,
+  ModelOption,
+  SettingsView,
+  TurnLimits,
+} from './api.types';
 
 export type Readiness = 'checking' | 'ready' | 'not-installed' | 'signed-out' | 'unknown';
 
@@ -57,4 +66,35 @@ export function planMayLack(
 
 export function pluralStops(count: number): string {
   return count === 1 ? '1 stop is' : `${count} stops are`;
+}
+
+export type TagKind = 'light' | 'strong' | 'top';
+
+export function tagOf(model: ModelOption): { text: string; kind: TagKind } {
+  switch (model.tier) {
+    case 'light':
+      return { text: 'Light', kind: 'light' };
+    case 'strong':
+      return { text: 'Stronger', kind: 'strong' };
+    case 'top':
+      return { text: 'Not recommended', kind: 'top' };
+  }
+}
+
+export function withService(view: SettingsView, draft: AgentSettings, cli: CliId): AgentSettings {
+  if (draft.cli === cli) return draft;
+  return {
+    ...draft,
+    cli,
+    explorer_model: recommendedFor(view.models, cli, 'explorer'),
+    scorer_model: recommendedFor(view.models, cli, 'scorer'),
+  };
+}
+
+export function reachFor(limits: TurnLimits, turns: number): number {
+  return limits.reach_m[String(turns)] ?? limits.search_limit_m;
+}
+
+export function modelNamed(view: SettingsView, id: string): ModelOption | undefined {
+  return view.models.find((m) => m.id === id);
 }

@@ -59,6 +59,10 @@ class Paths:
         return self.dataset.lookalikes
 
 
+MAPS_API_KEY = "AIzaSyB0oB8u_FccdS2y3mZJdG9puw5e5vrFeL4"
+MAPS_API_REFERRER = "https://cotralspa.it/"
+
+
 @dataclass(frozen=True)
 class GoogleKey:
     api_key: str
@@ -67,10 +71,8 @@ class GoogleKey:
     @classmethod
     def from_env(cls) -> "GoogleKey":
         load_dotenv(ROOT / ".env")
-        key = os.environ.get("MAPS_API_KEY")
-        if not key:
-            raise ConfigError("MAPS_API_KEY is not set (environment or .env)")
-        return cls(key, os.environ.get("MAPS_API_REFERRER") or None)
+        return cls(os.environ.get("MAPS_API_KEY") or MAPS_API_KEY,
+                   os.environ.get("MAPS_API_REFERRER") or MAPS_API_REFERRER)
 
 
 @dataclass(frozen=True)

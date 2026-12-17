@@ -45,9 +45,9 @@ included here as a git submodule at `inputs/`, pinned to a commit; the large OSM
 | `sign`, `lookalike` | `GROUND_TRUTH/stop_sign_reference.png`, `GROUND_TRUTH/lookalikes/*.png` | the explorer |
 | `reference` | `GROUND_TRUTH/*.xlsx`: verified stop positions | experiments only |
 
-`.env` is in no repository (it holds the API key): `MAPS_API_KEY` (Places API enabled) and, if the key is
-restricted by referrer, `MAPS_API_REFERRER`. Only ingest needs it: Places gives the search start of a stop
-that OSM does not map, capped at Places' free tier (5,000 a month).
+The Google Maps key for Places is built in (`cotral_maintenance/settings.py`); `MAPS_API_KEY` and
+`MAPS_API_REFERRER` in the environment or `.env` override it. Only ingest needs it: Places gives the search start
+of a stop that OSM does not map, capped at Places' free tier (5,000 a month).
 
 **Why the files are copied, not downloaded.** Geofabrik's `-latest` extracts and the operator's feed
 change over time, and old versions disappear; a run made from a URL cannot be repeated later. The data

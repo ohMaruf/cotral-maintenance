@@ -28,8 +28,7 @@ started with. The last used values are kept in `runs/settings.json`. The explore
 the confirmer and the scanner are fresh calls to the same model; the scorer answers each question set in JSON.
 Every call runs at the lowest effort. Every result records the CLI, the model, the CLI's version and the effort.
 
-`.env` needs `MAPS_API_KEY` (Places API enabled) for ingest; `MAPS_API_REFERRER` if the key is restricted
-by referrer. Every other input is in the dataset, `inputs/dataset.toml` (see the README).
+The Places key for ingest is built in; `MAPS_API_KEY` / `MAPS_API_REFERRER` in `.env` override it. Every other input is in the dataset, `inputs/dataset.toml` (see the README).
 
 Ctrl-C loses only the stops in flight. `uv run cotral status RUN` shows progress.
 

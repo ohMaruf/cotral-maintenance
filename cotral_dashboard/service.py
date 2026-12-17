@@ -211,10 +211,11 @@ class Service:
             return dict(outcome=None, photos=[], events=[], aerial_url=None, map_urls=[])
         record = snapshot.record or {}
         chosen = set((record.get("outcome") or {}).get("stop_photos") or [])
+        sky = stored.sky_of(record)
         photos = [Photo(index=p["index"], url=live_url(stop_id, p["file"]), pano_id=p.get("pano_id"), date=p.get("date"),
                         heading=p.get("heading"), fov=p.get("fov"), pitch=p.get("pitch"), width=p.get("width"),
                         height=p.get("height"), lat=p.get("lat"), lon=p.get("lon"), along=p.get("along"),
-                        toward=p.get("toward"), stop_photo=p.get("file") in chosen)
+                        toward=p.get("toward"), stop_photo=p.get("file") in chosen, sky_photo=p.get("file") in sky)
                   for p in snapshot.photos if isinstance(p.get("file"), str)]
         aerial = record.get("aerial") or ("aerial.jpg" if self.live.file(stop_id, "aerial.jpg") else None)
         return dict(outcome=stored.outcome_of(record), photos=sorted(photos, key=lambda p: p.index),
@@ -228,7 +229,7 @@ class Service:
             return dict(outcome=None, photos=[], events=[], aerial_url=None, map_urls=[])
         transcript = self.run.query("SELECT lines FROM transcripts WHERE stop_id = ?", (stop_id,))
         lines = parse_lines(transcript[0]["lines"]) if transcript else []
-        photos = stored.stored_photos(self.run, stop_id, set(row["stop_photos"]))
+        photos = stored.stored_photos(self.run, stop_id, set(row["stop_photos"]), stored.sky_of(row["record"]))
         aerial = stored.aerial_sha(row["record"])
         return dict(outcome=stored.outcome_of(row["record"]), photos=photos,
                     events=events_of(lines, {p.index for p in photos} or None),

@@ -103,6 +103,7 @@ class Photo(BaseModel):
     along: float | None = None
     toward: str | None = None
     stop_photo: bool = False
+    sky_photo: bool = False
 
 
 class AgentEvent(BaseModel):

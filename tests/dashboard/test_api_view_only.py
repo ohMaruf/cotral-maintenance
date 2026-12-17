@@ -188,3 +188,18 @@ def test_detail_summary_has_the_score_in_words(view_client, run):
 def test_unexplored_stop_summary_estimates_from_gtfs(view_client):
     summary = view_client.get("/api/stops/s1").json()["summary"]
     assert summary["position_exact"] is False and summary["score"] is None
+
+
+def test_detail_marks_stop_and_sky_photos(view_client, run):
+    shas = [run.put_media(b"\xff\xd8\xff\xe0" + bytes([i]) * 64) for i in range(4)]
+    photos = [{"idx": i + 1, "media": sha, "toward": toward, "pano_id": "p", "date": "2025-05", "heading": 90.0,
+               "fov": 50.0, "pitch": 0.0, "width": 640, "height": 640, "lat": 41.9, "lon": 12.5}
+              for i, (sha, toward) in enumerate(zip(shas, ("stop_photo", "stop_photo", "sky", "sky")))]
+    run.put_exploration(
+        {"stop_id": "s2", "status": "found", "reason": None, "lat": 41.9, "lon": 12.5, "evidence": "cotral_sign",
+         "stop_photos": shas[:2], "explorer": {"model": "m"}, "harness": {"version": "1"}, "billed_static": 0,
+         "billed_tiles": 0, "turns": 1, "seconds": 1.0, "started_at": "2026-01-01T00:00:00+00:00",
+         "finished_at": "2026-01-01T00:01:00+00:00",
+         "record": {"outcome": {"status": "found", "stop_photos": shas[:2], "sky_photos": shas[2:]}}}, photos, [])
+    got = view_client.get("/api/stops/s2").json()["photos"]
+    assert [(p["stop_photo"], p["sky_photo"]) for p in got] == [(True, False)] * 2 + [(False, True)] * 2

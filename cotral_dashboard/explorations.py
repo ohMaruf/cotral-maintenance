@@ -57,11 +57,12 @@ def status_counts(run: RunStore) -> dict[str, int]:
     return {r["status"]: r["n"] for r in run.query("SELECT status, COUNT(*) AS n FROM explorations GROUP BY status")}
 
 
-def stored_photos(run: RunStore, stop_id: str, stop_photos: set[str]) -> list[Photo]:
+def stored_photos(run: RunStore, stop_id: str, stop_photos: set[str], sky_photos: set[str] = frozenset()) -> list[Photo]:
     rows = run.query("SELECT * FROM photos WHERE stop_id = ? ORDER BY idx", (stop_id,))
     return [Photo(index=r["idx"], url=media_url(r["media"]), pano_id=r["pano_id"], date=r["date"], heading=r["heading"],
                   fov=r["fov"], pitch=r["pitch"], width=r["width"], height=r["height"], lat=r["lat"], lon=r["lon"],
-                  toward=r["toward"], stop_photo=r["media"] in stop_photos) for r in rows]
+                  toward=r["toward"], stop_photo=r["media"] in stop_photos, sky_photo=r["media"] in sky_photos)
+            for r in rows]
 
 
 def outcome_of(record: Record | None) -> Outcome | None:
@@ -70,6 +71,11 @@ def outcome_of(record: Record | None) -> Outcome | None:
         return None
     return Outcome(status=raw["status"], reason=raw.get("reason"), lat=raw.get("lat"), lon=raw.get("lon"),
                    evidence=raw.get("evidence"), plate_text=raw.get("plate_text"))
+
+
+def sky_of(record: Record | None) -> set[str]:
+    sky = ((record or {}).get("outcome") or {}).get("sky_photos")
+    return {s for s in sky if isinstance(s, str)} if isinstance(sky, list) else set()
 
 
 def aerial_sha(record: Record | None) -> str | None:

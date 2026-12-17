@@ -4,12 +4,14 @@ import { RouterLink } from '@angular/router';
 import {
   LucideArrowUpToLine,
   LucideGripVertical,
+  LucidePlus,
   LucideRotateCw,
   LucideTrash2,
 } from '@lucide/angular';
 import { QueueItem } from '../../core/api.types';
 import { DashboardStore } from '../../core/dashboard.store';
 import { haversine, meters } from '../../core/format';
+import { UiService } from '../../core/ui.service';
 
 export interface Hint {
   text: string;
@@ -44,6 +46,7 @@ export function spacingHint(
     RouterLink,
     LucideArrowUpToLine,
     LucideGripVertical,
+    LucidePlus,
     LucideRotateCw,
     LucideTrash2,
   ],
@@ -52,6 +55,7 @@ export function spacingHint(
 })
 export class QueuePanel {
   protected readonly store = inject(DashboardStore);
+  protected readonly ui = inject(UiService);
   protected readonly selected = signal<ReadonlySet<string>>(new Set());
   protected readonly queued = this.store.queued;
   protected readonly problems = this.store.problems;

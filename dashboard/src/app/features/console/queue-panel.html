@@ -3,12 +3,25 @@
     <h2>
       Queue <span class="count mono">{{ queued().length }}</span>
     </h2>
-    @if (store.controllable() && queued().length > 0) {
-      <label class="all">
-        <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" />
-        Select all
-      </label>
-    }
+    <div class="actions">
+      @if (store.controllable() && queued().length > 0) {
+        <label class="all">
+          <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" />
+          Select all
+        </label>
+      }
+      @if (store.controllable()) {
+        <button
+          type="button"
+          class="btn small primary"
+          (click)="ui.openAdd()"
+          [attr.aria-keyshortcuts]="'a'"
+        >
+          <svg lucidePlus size="14" aria-hidden="true"></svg>
+          Add stops
+        </button>
+      }
+    </div>
   </header>
 
   @if (selectedCount() > 0 && store.controllable()) {

@@ -31,6 +31,12 @@ header {
   font-weight: 400;
 }
 
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .all {
   display: inline-flex;
   align-items: center;

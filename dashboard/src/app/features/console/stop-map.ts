@@ -254,7 +254,8 @@ export class StopMap {
     let clusters = 0;
     const b = map.getBounds();
     const bounds: Bounds = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-    const grey = color('--ink-3');
+    const grey = color('--ink-2');
+    const outline = color('--surface');
     for (const feature of viewportFeatures(index, bounds, map.getZoom())) {
       const [lon, lat] = feature.geometry.coordinates;
       if (isCluster(feature)) {
@@ -276,10 +277,12 @@ export class StopMap {
         marker.addTo(this.clusterLayer);
       } else {
         const options: StopOptions = {
-          radius: 3.5,
-          weight: 0,
+          radius: 5,
+          weight: 1.5,
+          color: outline,
+          opacity: 1,
           fillColor: grey,
-          fillOpacity: 0.6,
+          fillOpacity: 0.95,
           renderer: this.canvas,
           bubblingMouseEvents: false,
           stopId: feature.properties.id,

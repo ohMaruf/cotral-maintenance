@@ -345,10 +345,11 @@ textarea.field {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  border: 1.5px solid var(--ink-3);
-  color: var(--ink-2);
-  font: 500 11px var(--font-mono);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 2px solid var(--ink-2);
+  color: var(--ink);
+  font: 600 11px var(--font-mono);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
   cursor: pointer;
 }
 

@@ -48,41 +48,6 @@ header {
   flex: 1;
 }
 
-.counts {
-  display: flex;
-  gap: 14px;
-  margin: 0;
-
-  div {
-    display: flex;
-    align-items: baseline;
-    gap: 5px;
-  }
-
-  div.sep {
-    padding-left: 14px;
-    border-left: 1px solid var(--line);
-  }
-
-  dt {
-    color: var(--ink-3);
-  }
-
-  dd {
-    margin: 0;
-    font-weight: 600;
-    font-family: var(--font-mono);
-  }
-
-  .found {
-    color: var(--found);
-  }
-
-  .bad dd {
-    color: var(--error);
-  }
-}
-
 .stepper {
   display: flex;
   align-items: center;

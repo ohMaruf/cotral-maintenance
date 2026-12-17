@@ -32,47 +32,19 @@
 
       <span class="grow"></span>
 
-      <dl class="counts" aria-label="Counts">
-        <div>
-          <dt>queued</dt>
-          <dd>{{ s.counts.queued }}</dd>
-        </div>
-        <div>
-          <dt>running</dt>
-          <dd>{{ s.counts.running }}</dd>
-        </div>
-        @if (s.counts.scoring > 0) {
-          <div>
-            <dt>scoring</dt>
-            <dd>{{ s.counts.scoring }}</dd>
-          </div>
-        }
-        <div [class.bad]="s.counts.failed > 0">
-          <dt>failed</dt>
-          <dd>{{ s.counts.failed }}</dd>
-        </div>
-        <div class="sep">
-          <dt>found</dt>
-          <dd class="found">{{ s.counts.found }}</dd>
-        </div>
-        <div>
-          <dt>not found</dt>
-          <dd>{{ s.counts.not_found }}</dd>
-        </div>
-        <div>
-          <dt>explored</dt>
-          <dd>{{ s.counts.explored }}</dd>
-        </div>
-      </dl>
+      <a class="btn" routerLink="/results">
+        <svg lucideTable size="14" aria-hidden="true"></svg>
+        Results
+      </a>
 
       <button
         type="button"
         class="btn primary"
-        [attr.aria-busy]="exporting()"
-        [attr.aria-disabled]="exporting()"
-        (click)="export()"
+        [attr.aria-busy]="exporter.exporting()"
+        [attr.aria-disabled]="exporter.exporting()"
+        (click)="exporter.download()"
       >
-        @if (exporting()) {
+        @if (exporter.exporting()) {
           <svg lucideLoaderCircle size="14" class="spin" aria-hidden="true"></svg>
           Making the file
         } @else {

@@ -5,6 +5,8 @@ import { DashboardStore } from '../../core/dashboard.store';
 import { ago } from '../../core/format';
 import { StatusBadge } from '../../shared/status-badge';
 
+const RECENT_LIMIT = 40;
+
 @Component({
   selector: 'app-finished-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -15,6 +17,7 @@ import { StatusBadge } from '../../shared/status-badge';
         <h2>
           Recently finished <span class="count mono">{{ items().length }}</span>
         </h2>
+        <a routerLink="/results">See all results</a>
       </header>
       <ul>
         @for (e of items(); track e.stop_id) {
@@ -60,6 +63,9 @@ import { StatusBadge } from '../../shared/status-badge';
       overflow: hidden;
     }
     header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
       padding: 8px 12px;
       border-bottom: 1px solid var(--line);
     }
@@ -130,7 +136,7 @@ import { StatusBadge } from '../../shared/status-badge';
 export class FinishedList {
   private readonly store = inject(DashboardStore);
   private readonly clock = inject(Clock);
-  protected readonly items = computed(() => this.store.explorations());
+  protected readonly items = computed(() => this.store.explorations().slice(0, RECENT_LIMIT));
   protected dur(seconds: number): string {
     return seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`;
   }

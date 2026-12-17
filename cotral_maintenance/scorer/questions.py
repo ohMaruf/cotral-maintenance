@@ -65,7 +65,16 @@ def present(name: str) -> str:
 
 
 def condition(values: dict[str, float | None]) -> float | None:
-    rated = [values[k] for k in CONDITIONS if values.get(k) is not None]
+    rated = []
+    for name in ELEMENTS:
+        has = values.get(present(name))
+        if has is not None and has < PRESENT_MIN:
+            rated.append(0.0)
+        elif values.get(name) is not None:
+            rated.append(values[name])
+    rated += [values[k] for k in AREAS if values.get(k) is not None]
+    if values.get(LAMP) is not None:
+        rated.append(1.0 if values[LAMP] >= PRESENT_MIN else 0.0)
     return round(sum(rated) / len(rated), 4) if rated else None
 
 

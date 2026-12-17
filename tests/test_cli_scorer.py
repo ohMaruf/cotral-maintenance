@@ -72,7 +72,7 @@ def test_discrete_answers_keep_the_stored_value_shape():
                   "waiting_area": good, "accessibility": answer(by_name["accessibility"], "unknown"),
                   "has_lamp": yes, "stop_visible": answer(by_name["stop_visible"], "yes")})
     assert (v["has_shelter"], v["shelter"], v["has_seating"], v["seating"]) == (1.0, 0.25, 0.0, None)
-    assert v["accessibility"] is None and v["condition"] == pytest.approx((0.25 + 1.0) / 2)
+    assert v["accessibility"] is None and v["condition"] == pytest.approx((0.25 + 0.0 + 1.0 + 1.0) / 4)
 
 
 def test_the_scorer_sends_the_photos_in_order_and_retries_a_bad_reply():

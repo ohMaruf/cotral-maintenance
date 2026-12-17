@@ -75,10 +75,17 @@ def noul(p):
     return {"type": "noul", "noul": p}
 
 
-def test_missing_elements_have_no_condition_and_high_is_good():
+def test_missing_elements_count_as_zero_and_high_is_good():
     v = Q.values({"has_shelter": noul(0.1), "shelter": score(0), "has_seating": noul(0.9), "seating": score(1),
                   "waiting_area": score(4), "accessibility": score(2), "has_lamp": noul(0.2), "stop_visible": noul(1)})
     assert v["shelter"] is None and v["seating"] == 0.25 and v["waiting_area"] == 1.0
-    assert v["condition"] == pytest.approx((0.25 + 1.0 + 0.5) / 3, abs=1e-4)
+    assert v["condition"] == pytest.approx((0.0 + 0.25 + 1.0 + 0.5 + 0.0) / 5, abs=1e-4)
+    bare = Q.values({"has_shelter": noul(0.1), "shelter": score(4), "has_seating": noul(0.1), "seating": score(4),
+                     "waiting_area": score(3), "accessibility": score(3), "has_lamp": noul(0.1),
+                     "stop_visible": noul(1)})
+    kept = Q.values({"has_shelter": noul(0.9), "shelter": score(2), "has_seating": noul(0.9), "seating": score(3),
+                     "waiting_area": score(3), "accessibility": score(3), "has_lamp": noul(0.9),
+                     "stop_visible": noul(1)})
+    assert bare["condition"] < kept["condition"]
     assert Q.missing(v) == ["shelter", "lamp"]
     assert Q.condition({}) is None

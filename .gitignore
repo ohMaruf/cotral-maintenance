@@ -19,3 +19,4 @@ runs/
 monitor-key.json
 capture-extension/node_modules
 capture-extension/dist
+.codex

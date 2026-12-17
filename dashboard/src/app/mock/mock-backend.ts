@@ -388,6 +388,15 @@ export class MockBackend {
       events,
       aerial_url: agent || stored ? `/mock-assets/p${IMAGE_COUNT}.jpg` : null,
       map_urls: agent ? [`/mock-assets/p${IMAGE_COUNT}.jpg`] : [],
+      summary: stored
+        ? {
+            scan_date: '2025-05',
+            position_exact: stored.summary.status === 'found',
+            maps_url: `https://www.google.com/maps/search/?api=1&query=${stop.lat},${stop.lon}`,
+            street_view_url: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${stop.lat},${stop.lon}`,
+            score: null,
+          }
+        : null,
     };
     return ok(detail);
   }

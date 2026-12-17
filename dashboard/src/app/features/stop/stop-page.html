@@ -2,13 +2,13 @@
   <header class="bar">
     <a class="back btn quiet" routerLink="/">
       <svg lucideArrowLeft size="15" aria-hidden="true"></svg>
-      Console
+      All stops
     </a>
 
     @if (detail(); as d) {
       <div class="title">
         <h1>{{ d.name }}</h1>
-        <span class="mono muted">{{ d.stop_id }}</span>
+        <span class="mono muted id">{{ d.stop_id }}</span>
       </div>
       <div class="badges">
         @if (d.live) {
@@ -16,9 +16,6 @@
         }
         @if (queueState() && queueState() !== 'running') {
           <app-status-badge [status]="queueState()!" />
-        }
-        @if (d.result) {
-          <app-status-badge [status]="d.result.status" />
         }
       </div>
       <span class="grow"></span>
@@ -88,123 +85,237 @@
   @if (notFound()) {
     <p class="state">There is no stop with the id {{ id() }}.</p>
   } @else if (!detail()) {
-    <p class="state muted">Loading</p>
+    <div class="content skeleton" aria-busy="true" aria-label="Loading the stop">
+      <div class="sk verdict-sk"></div>
+      <div class="sk proof-sk"></div>
+    </div>
   } @else if (detail(); as d) {
-    @if (d.queue?.reason) {
-      <p class="reason" role="status">{{ d.queue!.reason }}</p>
-    }
-    <div class="layout">
-      <div class="main">
-        <section class="photos" aria-label="Photos">
-          <h2>
-            Photos <span class="mono muted">{{ photos().length }}</span>
-            @if (stopPhotos() > 0) {
-              <span class="muted">, {{ stopPhotos() }} proving the stop</span>
-            }
-          </h2>
-          @if (photos().length === 0) {
-            <p class="muted empty">
-              {{
-                d.live
-                  ? 'The agent has not taken a photo yet.'
-                  : 'No photos were stored for this stop.'
-              }}
-            </p>
+    <main class="content">
+      @if (d.queue?.reason) {
+        <p class="reason" role="status">{{ d.queue!.reason }}</p>
+      }
+
+      <section class="outcome" [attr.data-tone]="words().tone" aria-labelledby="outcome-title">
+        <div class="verdict">
+          <h2 id="outcome-title">{{ words().headline }}</h2>
+          @if (words().because; as because) {
+            <p class="because">{{ because }}</p>
           }
-          <ul class="grid">
-            @for (p of photos(); track p.index) {
+        </div>
+
+        @if (stopPhotoList().length > 0) {
+          <ul class="proof" aria-label="Photos of the stop">
+            @for (p of stopPhotoList(); track p.index; let n = $index) {
               <li>
                 <button
                   type="button"
-                  class="tile"
-                  [class.proof]="p.stop_photo"
+                  class="proof-tile"
                   (click)="open(p.index)"
-                  [attr.aria-label]="'Open photo ' + p.index"
+                  [attr.aria-label]="'Enlarge photo ' + (n + 1) + ' of the stop'"
                 >
-                  <img [src]="p.url" [alt]="'Photo ' + p.index" loading="lazy" />
-                  <span class="idx mono">{{ p.index }}</span>
-                  @if (p.stop_photo) {
-                    <span class="mark">stop</span>
-                  }
+                  <img
+                    [src]="p.url"
+                    [alt]="'The stop, photo ' + (n + 1)"
+                    width="640"
+                    height="640"
+                  />
                 </button>
-                <div class="cap">
-                  <span class="toward">{{ p.toward ?? '' }}</span>
-                  <span class="angles mono muted">
-                    @if (p.heading !== null) {
-                      {{ p.heading | number: '1.0-0' }}&deg;
-                    }
-                    @if (p.fov !== null) {
-                      fov {{ p.fov | number: '1.0-1' }}
-                    }
-                    @if (p.pitch !== null) {
-                      pitch {{ p.pitch | number: '1.0-1' }}
-                    }
+              </li>
+            }
+          </ul>
+        }
+
+        @if (d.outcome) {
+          <dl class="facts">
+            @if (d.outcome.lat !== null && d.outcome.lon !== null) {
+              <div>
+                <dt>Where it is</dt>
+                <dd>
+                  @if (offset(); as off) {
+                    {{ off }} from where the timetable puts it
+                  } @else {
+                    At the timetable position
+                  }
+                  <span class="coords mono muted">
+                    {{ d.outcome.lat.toFixed(5) }}, {{ d.outcome.lon.toFixed(5) }}
                   </span>
-                </div>
+                </dd>
+              </div>
+            } @else if (d.summary) {
+              <div>
+                <dt>Where it is</dt>
+                <dd>
+                  Estimated from the timetable, it can be up to 500 m off
+                  <span class="coords mono muted">
+                    {{ d.gtfs_lat.toFixed(5) }}, {{ d.gtfs_lon.toFixed(5) }}
+                  </span>
+                </dd>
+              </div>
+            }
+            @if (d.outcome.plate_text) {
+              <div>
+                <dt>Number on the sign</dt>
+                <dd class="mono">{{ d.outcome.plate_text }}</dd>
+              </div>
+            }
+            @if (scanDate(); as scan) {
+              <div>
+                <dt>Street View photos from</dt>
+                <dd>{{ scan }}</dd>
+              </div>
+            }
+          </dl>
+        }
+
+        @if (d.summary; as s) {
+          <div class="links">
+            <a class="btn" [href]="s.maps_url" target="_blank" rel="noopener">
+              <svg lucideMapPin size="15" aria-hidden="true"></svg>
+              Open in Google Maps
+              <span class="sr-only">(opens in a new tab)</span>
+            </a>
+            <a class="btn" [href]="s.street_view_url" target="_blank" rel="noopener">
+              <svg lucideEye size="15" aria-hidden="true"></svg>
+              Open in Street View
+              <span class="sr-only">(opens in a new tab)</span>
+            </a>
+          </div>
+        }
+      </section>
+
+      @if (d.summary?.score; as sc) {
+        <section class="score" aria-labelledby="score-title">
+          <div class="overall">
+            <h2 id="score-title">Condition of the stop</h2>
+            <p class="big" [attr.data-level]="tone(sc.level)">
+              <span class="points">{{ sc.condition }}</span>
+              <span class="of">out of 100</span>
+              <span class="level">{{ sc.level }}</span>
+            </p>
+            @if (sc.missing.length > 0) {
+              <p class="missing">Missing at the stop: {{ sc.missing.join(', ') }}</p>
+            }
+            @if (sc.needs_review) {
+              <p class="review" role="note">Check this one by hand: {{ sc.review_reason }}</p>
+            }
+          </div>
+          <ul class="elements">
+            @for (e of sc.elements; track e.key) {
+              <li [attr.data-level]="e.absent ? 'bad' : tone(e.level ?? '')">
+                <span class="name">{{ e.label }}</span>
+                <span class="meter" aria-hidden="true">
+                  <span [style.width.%]="e.points ?? 0"></span>
+                </span>
+                <span class="word">{{ phrase(e) }}</span>
+                <span class="num mono muted">{{ e.points === null ? '' : e.points }}</span>
               </li>
             }
           </ul>
         </section>
+      }
 
-        <section class="events" aria-label="Agent timeline">
-          <h2>
-            Agent timeline <span class="mono muted">{{ d.events.length }}</span>
-          </h2>
-          <app-timeline [events]="d.events" (photo)="open($event)" />
-        </section>
-      </div>
+      <details class="how" [open]="techOpen()" (toggle)="techOpen.set($any($event.target).open)">
+        <summary>
+          <svg lucideChevronRight size="16" class="caret" aria-hidden="true"></svg>
+          <span class="how-title">How the AI searched</span>
+          <span class="how-sub muted">
+            {{ photos().length }} {{ photos().length === 1 ? 'photo' : 'photos' }},
+            {{ d.events.length }} {{ d.events.length === 1 ? 'step' : 'steps' }}
+          </span>
+        </summary>
 
-      <div class="side">
-        <section class="outcome" aria-label="Outcome">
-          <h2>Outcome</h2>
-          @if (d.outcome; as o) {
-            <dl>
-              <dt>Status</dt>
-              <dd><app-status-badge [status]="o.status" /></dd>
-              @if (o.reason) {
-                <dt>Reason</dt>
-                <dd>{{ o.reason }}</dd>
-              }
-              @if (o.evidence) {
-                <dt>Evidence</dt>
-                <dd>{{ o.evidence }}</dd>
-              }
-              @if (o.plate_text) {
-                <dt>Plate</dt>
-                <dd class="mono">{{ o.plate_text }}</dd>
-              }
-              @if (o.lat !== null && o.lon !== null) {
-                <dt>Position</dt>
-                <dd class="mono">{{ o.lat.toFixed(6) }}, {{ o.lon.toFixed(6) }}</dd>
-                @if (offset(); as off) {
-                  <dt>From GTFS</dt>
-                  <dd>{{ off }}</dd>
-                }
-              }
-              @if (d.result; as r) {
-                <dt>Run</dt>
-                <dd>{{ r.turns ?? '-' }} turns, {{ r.photos }} photos</dd>
-              }
-            </dl>
-          } @else {
-            <p class="muted">{{ d.live ? 'The agent is still working.' : 'Not explored yet.' }}</p>
-          }
-          <p class="gtfs mono muted">
-            GTFS {{ d.gtfs_lat.toFixed(5) }}, {{ d.gtfs_lon.toFixed(5) }}
-            @if (d.start) {
-              <br />start from {{ d.start.source }}
+        <div class="how-body">
+          <section aria-labelledby="all-photos">
+            <h3 id="all-photos">Every photo it looked at</h3>
+            @if (photos().length === 0) {
+              <p class="muted empty">
+                {{
+                  d.live
+                    ? 'The AI has not taken a photo yet.'
+                    : 'No photos were stored for this stop.'
+                }}
+              </p>
             }
-          </p>
-        </section>
-
-        @if (d.aerial_url) {
-          <section class="aerial" aria-label="Aerial map">
-            <h2>Aerial map</h2>
-            <img [src]="d.aerial_url" alt="Aerial map the agent received" loading="lazy" />
+            <ul class="grid">
+              @for (p of photos(); track p.index) {
+                <li>
+                  <button
+                    type="button"
+                    class="tile"
+                    [class.proof]="p.stop_photo"
+                    (click)="open(p.index)"
+                    [attr.aria-label]="'Open photo ' + p.index"
+                  >
+                    <img [src]="p.url" [alt]="'Photo ' + p.index" loading="lazy" />
+                    <span class="idx mono">{{ p.index }}</span>
+                    @if (p.stop_photo) {
+                      <span class="mark">stop</span>
+                    }
+                  </button>
+                  <div class="cap">
+                    <span class="toward">{{ p.toward ?? '' }}</span>
+                    <span class="angles mono muted">
+                      @if (p.heading !== null) {
+                        {{ p.heading | number: '1.0-0' }}&deg;
+                      }
+                      @if (p.fov !== null) {
+                        fov {{ p.fov | number: '1.0-1' }}
+                      }
+                      @if (p.pitch !== null) {
+                        pitch {{ p.pitch | number: '1.0-1' }}
+                      }
+                    </span>
+                  </div>
+                </li>
+              }
+            </ul>
           </section>
-        }
-      </div>
-    </div>
+
+          @if (d.aerial_url) {
+            <section class="aerial" aria-labelledby="aerial-title">
+              <h3 id="aerial-title">Aerial map the AI started from</h3>
+              <img [src]="d.aerial_url" alt="Aerial map the AI received" loading="lazy" />
+            </section>
+          }
+
+          <section class="events" aria-labelledby="steps-title">
+            <h3 id="steps-title">Step by step</h3>
+            <app-timeline [events]="d.events" (photo)="open($event)" />
+          </section>
+
+          <dl class="tech">
+            @if (d.result; as r) {
+              <div>
+                <dt>Run</dt>
+                <dd>{{ r.turns ?? '-' }} steps, {{ r.photos }} photos</dd>
+              </div>
+            }
+            <div>
+              <dt>Timetable position</dt>
+              <dd class="mono">{{ d.gtfs_lat.toFixed(5) }}, {{ d.gtfs_lon.toFixed(5) }}</dd>
+            </div>
+            @if (d.start; as start) {
+              <div>
+                <dt>Search started from</dt>
+                <dd>{{ startSource(start.source) }}</dd>
+              </div>
+            }
+            @if (d.outcome?.evidence; as ev) {
+              <div>
+                <dt>Evidence</dt>
+                <dd class="mono">{{ ev }}</dd>
+              </div>
+            }
+            @if (d.outcome?.reason; as why) {
+              <div>
+                <dt>Reason given</dt>
+                <dd>{{ why }}</dd>
+              </div>
+            }
+          </dl>
+        </div>
+      </details>
+    </main>
 
     @if (viewing() !== null) {
       <app-photo-viewer

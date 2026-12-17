@@ -10,12 +10,19 @@ import {
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { LucideArrowLeft, LucideRotateCw } from '@lucide/angular';
+import {
+  LucideArrowLeft,
+  LucideChevronRight,
+  LucideEye,
+  LucideMapPin,
+  LucideRotateCw,
+} from '@lucide/angular';
 import { ApiService, errorMessage } from '../../core/api.service';
-import { Photo, StopDetail } from '../../core/api.types';
+import { ElementScore, Photo, StopDetail } from '../../core/api.types';
 import { Clock } from '../../core/clock.service';
 import { DashboardStore } from '../../core/dashboard.store';
 import { elapsed, meters, haversine } from '../../core/format';
+import { elementPhrase, levelTone, monthYear, outcomeWords } from '../../core/outcome-text';
 import { ToastService } from '../../core/toast.service';
 import { UiService } from '../../core/ui.service';
 import { StatusBadge } from '../../shared/status-badge';
@@ -32,6 +39,9 @@ import { Timeline } from './timeline';
     PhotoViewer,
     Timeline,
     LucideArrowLeft,
+    LucideChevronRight,
+    LucideEye,
+    LucideMapPin,
     LucideRotateCw,
   ],
   host: { '(keydown.escape)': "cancelStep.set('idle')" },
@@ -53,6 +63,7 @@ export class StopPage {
   protected readonly cancelStep = signal<'idle' | 'choose' | 'confirm'>('idle');
   protected readonly requeue = signal(false);
   protected readonly busy = signal(false);
+  protected readonly techOpen = signal(false);
 
   private loadedId: string | null = null;
   private inFlight = false;
@@ -80,7 +91,22 @@ export class StopPage {
     const d = this.detail();
     return this.store.controllable() && !!d && d.result !== null && d.queue === null;
   });
-  protected readonly stopPhotos = computed(() => this.photos().filter((p) => p.stop_photo).length);
+  protected readonly stopPhotoList = computed(() => this.photos().filter((p) => p.stop_photo));
+  protected readonly words = computed(() => {
+    const d = this.detail();
+    const o = d?.outcome;
+    return outcomeWords(
+      o?.status ?? null,
+      o?.reason ?? null,
+      o?.evidence ?? null,
+      d?.live ?? false,
+    );
+  });
+  protected readonly scanDate = computed(() =>
+    monthYear(this.detail()?.summary?.scan_date ?? null),
+  );
+  protected readonly tone = levelTone;
+  protected readonly phrase = (e: ElementScore): string => elementPhrase(e);
 
   constructor() {
     effect(() => {
@@ -114,7 +140,10 @@ export class StopPage {
     this.api.stop(requested).subscribe({
       next: (detail) => {
         this.inFlight = false;
-        if (requested === this.id()) this.detail.set(detail);
+        if (requested === this.id()) {
+          if (this.detail() === null) this.techOpen.set(detail.live || !detail.outcome);
+          this.detail.set(detail);
+        }
         this.again();
       },
       error: (error) => {
@@ -131,6 +160,12 @@ export class StopPage {
       this.dirty = false;
       this.fetch();
     }
+  }
+
+  protected startSource(source: 'osm' | 'places' | 'gtfs'): string {
+    return { osm: 'OpenStreetMap', places: 'Google Places', gtfs: 'the timetable position' }[
+      source
+    ];
   }
 
   protected open(index: number): void {

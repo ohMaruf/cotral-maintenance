@@ -111,6 +111,31 @@ export interface StopOutcome {
   plate_text: string | null;
 }
 
+export interface ElementScore {
+  key: string;
+  label: string;
+  points: number | null;
+  level: string | null;
+  absent: boolean;
+}
+
+export interface StopScore {
+  condition: number;
+  level: string;
+  elements: ElementScore[];
+  missing: string[];
+  needs_review: boolean;
+  review_reason: string | null;
+}
+
+export interface StopSummary {
+  scan_date: string | null;
+  position_exact: boolean;
+  maps_url: string;
+  street_view_url: string;
+  score: StopScore | null;
+}
+
 export interface StopDetail {
   stop_id: string;
   name: string;
@@ -125,6 +150,7 @@ export interface StopDetail {
   events: AgentEvent[];
   aerial_url: string | null;
   map_urls: string[];
+  summary: StopSummary | null;
 }
 
 export interface StopHit {

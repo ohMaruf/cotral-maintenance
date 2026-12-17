@@ -251,15 +251,37 @@ export class StopMap {
       this.clusterCount.set(0);
       return;
     }
-    let clusters = 0;
     const b = map.getBounds();
-    const bounds: Bounds = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
     const grey = color('--ink-2');
     const outline = color('--surface');
+    const dot = (lat: number, lon: number, id: string, name: string) => {
+      const options: StopOptions = {
+        radius: 5,
+        weight: 1.5,
+        color: outline,
+        opacity: 1,
+        fillColor: grey,
+        fillOpacity: 0.95,
+        renderer: this.canvas,
+        bubblingMouseEvents: false,
+        stopId: id,
+      };
+      const marker = L.circleMarker([lat, lon], options);
+      this.bind(marker, id, name);
+      marker.addTo(this.clusterLayer);
+    };
+    if (hidden.has('cluster')) {
+      for (const s of this.unexplored()) {
+        if (b.contains([s.lat, s.lon])) dot(s.lat, s.lon, s.id, s.name);
+      }
+      this.clusterCount.set(0);
+      return;
+    }
+    let clusters = 0;
+    const bounds: Bounds = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
     for (const feature of viewportFeatures(index, bounds, map.getZoom())) {
       const [lon, lat] = feature.geometry.coordinates;
       if (isCluster(feature)) {
-        if (hidden.has('cluster')) continue;
         clusters += 1;
         const count = feature.properties.point_count;
         const size = clusterSize(count);
@@ -276,20 +298,7 @@ export class StopMap {
         marker.on('click', () => map.setView([lat, lon], expansionZoom(index, feature)));
         marker.addTo(this.clusterLayer);
       } else {
-        const options: StopOptions = {
-          radius: 5,
-          weight: 1.5,
-          color: outline,
-          opacity: 1,
-          fillColor: grey,
-          fillOpacity: 0.95,
-          renderer: this.canvas,
-          bubblingMouseEvents: false,
-          stopId: feature.properties.id,
-        };
-        const marker = L.circleMarker([lat, lon], options);
-        this.bind(marker, feature.properties.id, feature.properties.name);
-        marker.addTo(this.clusterLayer);
+        dot(lat, lon, feature.properties.id, feature.properties.name);
       }
     }
     this.clusterCount.set(clusters);

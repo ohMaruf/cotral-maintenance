@@ -7,6 +7,7 @@ import {
   ExplorationSummary,
   Photo,
   QueueItem,
+  ResultRow,
   RouterState,
   RunningStop,
   StopDetail,
@@ -113,6 +114,7 @@ export class MockBackend {
     if (method === 'GET' && path === '/api/settings/clis')
       return { ...ok(mockCliStatus()), delay: query.get('refresh') === 'true' ? 1500 : 150 };
     if (method === 'PUT' && path === '/api/settings') return this.saveSettings(body);
+    if (method === 'GET' && path === '/api/results') return ok(this.results());
     if (method === 'GET' && path === '/api/results.xlsx')
       return { status: 200, body: new Blob(['mock']), delay: 1500 };
     if (method === 'GET' && path === '/api/running') return ok(this.runningStops());
@@ -338,6 +340,52 @@ export class MockBackend {
       )
       .sort((a, b) => (b.finished_at ?? '').localeCompare(a.finished_at ?? ''))
       .slice(0, Number(query.get('limit') ?? 200));
+  }
+
+  private results(): ResultRow[] {
+    const missing = ['Shelter', 'Seating', 'Waiting area', 'Accessibility'];
+    return [...this.explored.values()].map(({ summary: e }) => {
+      const random = rng(seedOf(e.stop_id));
+      const scored = e.status === 'found' && random() > 0.15;
+      const condition = scored ? Math.round(5 + random() * 90) : null;
+      const level =
+        condition === null
+          ? null
+          : condition < 25
+            ? 'Very poor'
+            : condition < 45
+              ? 'Poor'
+              : condition < 65
+                ? 'Fair'
+                : condition < 85
+                  ? 'Good'
+                  : 'Very good';
+      const unseen = scored && random() > 0.9;
+      return {
+        stop_id: e.stop_id,
+        name: e.name,
+        status: e.status,
+        condition,
+        level,
+        missing: scored ? missing.filter(() => random() < 0.3) : [],
+        needs_review: !scored || unseen,
+        review_reason:
+          e.status === 'found'
+            ? scored
+              ? 'the scorer does not see the stop in its photos'
+              : 'not scored yet'
+            : e.status === 'not_found'
+              ? 'the explorer did not find the stop'
+              : e.status === 'no_imagery'
+                ? 'no recent Street View'
+                : 'the search failed',
+        from_gtfs_m:
+          e.lat === null || e.lon === null
+            ? null
+            : Math.round(haversine(e.gtfs_lat, e.gtfs_lon, e.lat, e.lon) * 10) / 10,
+        finished_at: e.finished_at,
+      };
+    });
   }
 
   private search(q: string): StopHit[] {

@@ -1,9 +1,16 @@
 <div class="page">
   <header class="bar">
-    <a class="back btn quiet" routerLink="/">
-      <svg lucideArrowLeft size="15" aria-hidden="true"></svg>
-      All stops
-    </a>
+    @if (back; as b) {
+      <a class="back btn quiet" routerLink="/results" [queryParams]="b.queryParams">
+        <svg lucideArrowLeft size="15" aria-hidden="true"></svg>
+        Results
+      </a>
+    } @else {
+      <a class="back btn quiet" routerLink="/">
+        <svg lucideArrowLeft size="15" aria-hidden="true"></svg>
+        All stops
+      </a>
+    }
 
     @if (detail(); as d) {
       <div class="title">

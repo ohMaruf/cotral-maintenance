@@ -8,6 +8,7 @@ import {
   ExploreStatus,
   ExplorationSummary,
   QueueItem,
+  ResultRow,
   RouterState,
   RunningStop,
   SettingsView,
@@ -94,6 +95,10 @@ export class ApiService {
 
   setConcurrency(concurrency: number): Observable<RouterState> {
     return this.http.put<RouterState>('/api/control/concurrency', { concurrency });
+  }
+
+  results(): Observable<ResultRow[]> {
+    return this.http.get<ResultRow[]>('/api/results');
   }
 
   exportExcel(): Observable<HttpResponse<Blob>> {

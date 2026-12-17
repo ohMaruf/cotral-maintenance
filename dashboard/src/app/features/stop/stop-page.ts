@@ -65,6 +65,9 @@ export class StopPage {
 
   readonly id = input.required<string>();
 
+  protected readonly back =
+    (history.state as { back?: { queryParams: Record<string, string> } } | null)?.back ?? null;
+
   protected readonly detail = signal<StopDetail | null>(null);
   protected readonly notFound = signal(false);
   protected readonly viewing = signal<number | null>(null);

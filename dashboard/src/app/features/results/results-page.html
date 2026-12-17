@@ -1,0 +1,191 @@
+<div class="page">
+  <header class="bar">
+    <a class="btn quiet" routerLink="/">
+      <svg lucideArrowLeft size="15" aria-hidden="true"></svg>
+      All stops
+    </a>
+    <h1>Results</h1>
+    <span class="grow"></span>
+    <button
+      type="button"
+      class="btn primary"
+      [attr.aria-busy]="exporter.exporting()"
+      [attr.aria-disabled]="exporter.exporting()"
+      (click)="exporter.download()"
+    >
+      @if (exporter.exporting()) {
+        <svg lucideLoaderCircle size="14" class="spin" aria-hidden="true"></svg>
+        Making the file
+      } @else {
+        <svg lucideFileSpreadsheet size="14" aria-hidden="true"></svg>
+        Export to Excel
+      }
+    </button>
+  </header>
+
+  <main>
+    @if (error(); as message) {
+      <div class="state" role="alert">
+        <p>The results could not be loaded. {{ message }}</p>
+        <button type="button" class="btn" (click)="load()">Try again</button>
+      </div>
+    } @else if (rows() === null) {
+      <div class="state" role="status">
+        <svg lucideLoaderCircle size="18" class="spin" aria-hidden="true"></svg>
+        Loading the results
+      </div>
+    } @else {
+      <app-stat-cards [stats]="stats()" label="Summary of results" />
+
+      <form class="filters" role="search" (submit)="$event.preventDefault()">
+        <label class="search">
+          <svg lucideSearch size="14" aria-hidden="true"></svg>
+          <span class="sr">Search by stop name or ID</span>
+          <input
+            type="search"
+            placeholder="Search by stop name or ID"
+            autocomplete="off"
+            [value]="view().q"
+            (input)="update({ q: $any($event.target).value })"
+          />
+        </label>
+        <label>
+          <span class="sr">Result</span>
+          <select [value]="view().status ?? ''" (change)="setStatus($any($event.target).value)">
+            <option value="">All results</option>
+            @for (s of statuses; track s) {
+              <option [value]="s" [selected]="view().status === s">{{ statusWords(s) }}</option>
+            }
+          </select>
+        </label>
+        <label class="check">
+          <input
+            type="checkbox"
+            [checked]="view().review"
+            (change)="update({ review: $any($event.target).checked })"
+          />
+          Needs review only
+        </label>
+        <span class="grow"></span>
+        <span class="muted" aria-live="polite"
+          >{{ shown().length }} of {{ rows()!.length }} stops</span
+        >
+      </form>
+
+      @if (shown().length === 0) {
+        <div class="state">
+          @if (filtered()) {
+            <p>No stops match these filters</p>
+            <button type="button" class="btn" (click)="clear()">Clear filters</button>
+          } @else {
+            <p>Nothing has been explored yet. Results appear here as stops finish.</p>
+          }
+        </div>
+      } @else {
+        <div class="tablewrap">
+          <table>
+            <caption class="sr">
+              Explored stops
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col" [attr.aria-sort]="ariaSort('name')">
+                  <button type="button" (click)="sortBy('name')">
+                    Stop name
+                    @if (view().sort === 'name') {
+                      @if (view().dir === 'asc') {
+                        <svg lucideArrowUp size="12" aria-hidden="true"></svg>
+                      } @else {
+                        <svg lucideArrowDown size="12" aria-hidden="true"></svg>
+                      }
+                    }
+                  </button>
+                </th>
+                <th scope="col" [attr.aria-sort]="ariaSort('id')">
+                  <button type="button" (click)="sortBy('id')">
+                    Stop ID
+                    @if (view().sort === 'id') {
+                      @if (view().dir === 'asc') {
+                        <svg lucideArrowUp size="12" aria-hidden="true"></svg>
+                      } @else {
+                        <svg lucideArrowDown size="12" aria-hidden="true"></svg>
+                      }
+                    }
+                  </button>
+                </th>
+                <th scope="col">Result</th>
+                <th scope="col" [attr.aria-sort]="ariaSort('condition')">
+                  <button type="button" (click)="sortBy('condition')">
+                    Condition
+                    @if (view().sort === 'condition') {
+                      @if (view().dir === 'asc') {
+                        <svg lucideArrowUp size="12" aria-hidden="true"></svg>
+                      } @else {
+                        <svg lucideArrowDown size="12" aria-hidden="true"></svg>
+                      }
+                    }
+                  </button>
+                </th>
+                <th scope="col">Missing at the stop</th>
+                <th scope="col">Review</th>
+                <th scope="col">Off the GTFS position</th>
+                <th scope="col" [attr.aria-sort]="ariaSort('date')">
+                  <button type="button" (click)="sortBy('date')">
+                    Explored
+                    @if (view().sort === 'date') {
+                      @if (view().dir === 'asc') {
+                        <svg lucideArrowUp size="12" aria-hidden="true"></svg>
+                      } @else {
+                        <svg lucideArrowDown size="12" aria-hidden="true"></svg>
+                      }
+                    }
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of shown(); track r.stop_id) {
+                <tr (click)="open(r)">
+                  <th scope="row" class="name">
+                    <a
+                      [routerLink]="['/stops', r.stop_id]"
+                      [state]="backState()"
+                      (click)="$event.stopPropagation()"
+                      >{{ r.name }}</a
+                    >
+                  </th>
+                  <td class="mono">{{ r.stop_id }}</td>
+                  <td>
+                    <span class="badge" [class]="'badge ' + r.status">{{
+                      statusWords(r.status)
+                    }}</span>
+                  </td>
+                  <td>
+                    @if (r.condition !== null) {
+                      <span class="score" [attr.data-level]="tone(r.level ?? '')">
+                        <strong class="mono">{{ r.condition }}</strong>
+                        {{ r.level }}
+                      </span>
+                    } @else {
+                      <span class="muted">Not scored</span>
+                    }
+                  </td>
+                  <td>{{ r.missing.join(', ') }}</td>
+                  <td>
+                    @if (r.needs_review) {
+                      <span class="badge not_found" [attr.title]="r.review_reason"
+                        >Needs review</span
+                      >
+                    }
+                  </td>
+                  <td class="mono">{{ r.from_gtfs_m === null ? '' : meters(r.from_gtfs_m) }}</td>
+                  <td>{{ date(r.finished_at) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  </main>
+</div>

@@ -8,6 +8,11 @@ export const routes: Routes = [
     title: 'Console',
   },
   {
+    path: 'results',
+    loadComponent: () => import('./features/results/results-page').then((m) => m.ResultsPage),
+    title: 'Results',
+  },
+  {
     path: 'stops/:id',
     loadComponent: () => import('./features/stop/stop-page').then((m) => m.StopPage),
   },

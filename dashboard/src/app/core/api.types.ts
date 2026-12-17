@@ -104,6 +104,19 @@ export interface ExplorationSummary {
   cover_url: string | null;
 }
 
+export interface ResultRow {
+  stop_id: string;
+  name: string;
+  status: ExploreStatus;
+  condition: number | null;
+  level: string | null;
+  missing: string[];
+  needs_review: boolean;
+  review_reason: string | null;
+  from_gtfs_m: number | null;
+  finished_at: string | null;
+}
+
 export interface StopOutcome {
   status: string;
   reason: string | null;

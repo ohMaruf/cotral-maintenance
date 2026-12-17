@@ -6,7 +6,7 @@ import {
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { LucideX } from '@lucide/angular';
+import { LucideLoaderCircle, LucideX } from '@lucide/angular';
 import { AddReport } from '../../core/api.types';
 import { DashboardStore } from '../../core/dashboard.store';
 import { breakdownText, expandTwins, needsConfirm, plan, twinIndex } from '../../core/selection';
@@ -24,6 +24,7 @@ import { StatusBadge } from '../../shared/status-badge';
     CdkVirtualForOf,
     CdkVirtualScrollViewport,
     FormsModule,
+    LucideLoaderCircle,
     LucideX,
     RouterLink,
     StatusBadge,
@@ -38,6 +39,7 @@ export class SelectionPanel {
   protected readonly reexplore = signal(false);
   protected readonly confirming = signal(false);
   protected readonly busy = signal(false);
+  protected readonly removing = signal(false);
   protected readonly report = signal<AddReport | null>(null);
 
   protected readonly selected = computed<MapStop[]>(() => {
@@ -107,7 +109,9 @@ export class SelectionPanel {
 
   protected async removeQueued(): Promise<void> {
     this.busy.set(true);
+    this.removing.set(true);
     await this.store.remove(this.plan().remove);
+    this.removing.set(false);
     this.busy.set(false);
   }
 

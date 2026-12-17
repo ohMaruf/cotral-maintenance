@@ -19,8 +19,12 @@
             [class.primary]="$first && actions().length > 1 && a !== 'open'"
             [class.danger]="a === 'cancel' || a === 'remove'"
             [disabled]="busy()"
+            [attr.aria-busy]="pending() === a"
             (click)="run(a)"
           >
+            @if (pending() === a) {
+              <svg lucideLoaderCircle size="13" class="spin" aria-hidden="true"></svg>
+            }
             {{ label[a] }}
           </button>
         }

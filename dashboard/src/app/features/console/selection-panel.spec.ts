@@ -151,7 +151,7 @@ describe('SelectionPanel', () => {
     fixture.detectChanges();
     http.expectNone('/api/queue');
     expect(el.querySelector('.confirm')?.textContent).toContain('Add 60 stops?');
-    expect(el.querySelector('.confirm')?.textContent).toContain('Google Places');
+    expect(el.querySelector('.confirm')?.textContent).toContain('looked up first');
     button('Yes, add 60').click();
     const req = http.expectOne('/api/queue');
     expect((req.request.body as { text: string }).text.split('\n')).toHaveLength(60);

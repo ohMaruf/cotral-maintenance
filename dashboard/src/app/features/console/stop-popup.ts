@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
+import { LucideLoaderCircle } from '@lucide/angular';
 import { AddReport } from '../../core/api.types';
 import { DashboardStore } from '../../core/dashboard.store';
 import { ACTION_LABEL, StopAction, actionsFor, reportSummary, twinOf } from '../../core/stop-state';
@@ -18,7 +19,7 @@ type CancelStep = 'idle' | 'choose' | 'confirm';
 @Component({
   selector: 'app-stop-popup',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [StatusBadge],
+  imports: [LucideLoaderCircle, StatusBadge],
   host: { '(keydown.escape)': 'closed.emit()' },
   templateUrl: './stop-popup.html',
   styleUrl: './stop-popup.scss',
@@ -32,6 +33,7 @@ export class StopPopup {
 
   protected readonly label = ACTION_LABEL;
   protected readonly busy = signal(false);
+  protected readonly pending = signal<StopAction | null>(null);
   protected readonly message = signal<string | null>(null);
   protected readonly step = signal<CancelStep>('idle');
   protected readonly requeue = signal(false);
@@ -51,6 +53,7 @@ export class StopPopup {
     if (!s) return;
     const twin = this.twin();
     this.message.set(null);
+    if (action !== 'open' && action !== 'cancel') this.pending.set(action);
     switch (action) {
       case 'open':
         void this.router.navigate(['/stops', s.id]);
@@ -91,6 +94,7 @@ export class StopPopup {
     this.busy.set(true);
     const report: AddReport | null = await this.store.add(text, again);
     this.busy.set(false);
+    this.pending.set(null);
     if (report) this.message.set(reportSummary(report));
   }
 
@@ -98,5 +102,6 @@ export class StopPopup {
     this.busy.set(true);
     await call();
     this.busy.set(false);
+    this.pending.set(null);
   }
 }

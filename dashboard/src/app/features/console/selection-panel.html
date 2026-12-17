@@ -45,7 +45,8 @@
           @if (confirming()) {
             <div class="confirm" role="alert">
               <p>
-                Add {{ sendCount() }} stops? New stops are ingested first (may call Google Places).
+                Add {{ sendCount() }} stops? New stops are looked up first, which can take a few
+                seconds.
               </p>
               <div class="row">
                 <button type="button" class="btn small primary" [disabled]="busy()" (click)="run()">
@@ -61,13 +62,20 @@
               type="button"
               class="btn primary"
               [disabled]="!canAdd() || busy()"
+              [attr.aria-busy]="busy() && !removing()"
               (click)="addClick()"
             >
+              @if (busy() && !removing()) {
+                <svg lucideLoaderCircle size="14" class="spin" aria-hidden="true"></svg>
+              }
               {{ addLabel() }}
             </button>
           }
           @if (plan().remove.length > 0) {
             <button type="button" class="btn danger" [disabled]="busy()" (click)="removeQueued()">
+              @if (removing()) {
+                <svg lucideLoaderCircle size="14" class="spin" aria-hidden="true"></svg>
+              }
               Remove {{ plan().remove.length }} from queue
             </button>
           }

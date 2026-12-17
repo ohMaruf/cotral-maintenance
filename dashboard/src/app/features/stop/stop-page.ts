@@ -14,6 +14,7 @@ import {
   LucideArrowLeft,
   LucideChevronRight,
   LucideEye,
+  LucideLoaderCircle,
   LucideMapPin,
   LucideRotateCw,
 } from '@lucide/angular';
@@ -47,6 +48,7 @@ import { Timeline } from './timeline';
     LucideArrowLeft,
     LucideChevronRight,
     LucideEye,
+    LucideLoaderCircle,
     LucideMapPin,
     LucideRotateCw,
   ],

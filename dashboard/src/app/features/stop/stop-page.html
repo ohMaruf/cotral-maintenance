@@ -69,13 +69,21 @@
       }
       @if (canRetry()) {
         <button type="button" class="btn primary" [disabled]="busy()" (click)="retry()">
-          <svg lucideRotateCw size="14" aria-hidden="true"></svg>
+          @if (busy()) {
+            <svg lucideLoaderCircle size="14" class="spin" aria-hidden="true"></svg>
+          } @else {
+            <svg lucideRotateCw size="14" aria-hidden="true"></svg>
+          }
           Retry
         </button>
       }
       @if (canReexplore()) {
         <button type="button" class="btn" [disabled]="busy()" (click)="reexplore()">
-          <svg lucideRotateCw size="14" aria-hidden="true"></svg>
+          @if (busy()) {
+            <svg lucideLoaderCircle size="14" class="spin" aria-hidden="true"></svg>
+          } @else {
+            <svg lucideRotateCw size="14" aria-hidden="true"></svg>
+          }
           Re-explore
         </button>
       }

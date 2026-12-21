@@ -117,11 +117,23 @@ def built_stamp(build: str) -> str | None:
     return marker.read_text(encoding="utf-8").strip() if marker.is_file() else None
 
 
+def npm_command(fnm: str, windows: bool = os.name == "nt") -> list[str]:
+    if not windows:
+        return ["npm"]
+    node = _run([fnm, "exec", f"--using={node_version()}", "--", "node", "-p", "process.execPath"]).stdout.strip()
+    cli = Path(node).parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
+    if not cli.is_file():
+        raise LaunchError(f"npm is missing from the Node.js that fnm installed ({cli}): run "
+                          f"`fnm uninstall {node_version()}` and start again")
+    return ["node", str(cli)]
+
+
 def _npm(project: Path, *npm_args: str) -> None:
     fnm = shutil.which("fnm")
     if fnm is None:
         raise LaunchError("fnm is not installed: follow the README's setup steps, then start again")
-    built = subprocess.run([fnm, "exec", f"--using={node_version()}", "--", "npm", *npm_args], cwd=project)
+    command = [fnm, "exec", f"--using={node_version()}", "--", *npm_command(fnm), *npm_args]
+    built = subprocess.run(command, cwd=project)
     if built.returncode != 0:
         raise LaunchError(f"npm {' '.join(npm_args)} failed in {project.name} (see the messages above)")
 

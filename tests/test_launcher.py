@@ -60,3 +60,19 @@ def test_a_changed_source_is_rebuilt_and_stamped(project, monkeypatch):
     assert launcher.build_apps() == ["dashboard"]
     assert calls == [("run", "build")]
     assert launcher.built_stamp("dashboard") == launcher.source_stamp(project)
+
+
+def test_windows_runs_npm_through_node_because_fnm_cannot_start_npm_cmd(project, monkeypatch, tmp_path):
+    install = tmp_path / "installation"
+    (install / "node_modules" / "npm" / "bin").mkdir(parents=True)
+    (install / "node_modules" / "npm" / "bin" / "npm-cli.js").write_text("")
+    seen = []
+
+    def run(argv, cwd=launcher.REPO, check=True):
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, str(install / "node.exe") + "\n", "")
+
+    monkeypatch.setattr(launcher, "_run", run)
+    assert launcher.npm_command("fnm", windows=True) == ["node", str(install / "node_modules" / "npm" / "bin" / "npm-cli.js")]
+    assert seen == [["fnm", "exec", "--using=24.22.2", "--", "node", "-p", "process.execPath"]]
+    assert launcher.npm_command("fnm", windows=False) == ["npm"]

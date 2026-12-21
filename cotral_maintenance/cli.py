@@ -86,6 +86,9 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--no-update", action="store_true", help="do not pull the latest code first")
     start.add_argument("--no-browser", action="store_true", help="do not open the browser")
 
+    sub.add_parser("publish-builds", help="build the dashboard and the extension from the last commit and upload "
+                                          "them to the 'prebuilt' GitHub release, for first starts without Node")
+
     return parser
 
 
@@ -220,7 +223,13 @@ def cmd_start(args, paths: Paths) -> int:
     return start(args.run, args.port, args.no_router, not args.no_update, not args.no_browser)
 
 
-COMMANDS = {"start": cmd_start, "inputs": cmd_inputs, "osm": cmd_osm, "run": cmd_run, "status": cmd_status, "export": cmd_export,
+def cmd_publish_builds(args, paths: Paths) -> int:
+    from .launcher import publish_prebuilt
+
+    return publish_prebuilt()
+
+
+COMMANDS = {"start": cmd_start, "publish-builds": cmd_publish_builds, "inputs": cmd_inputs, "osm": cmd_osm, "run": cmd_run, "status": cmd_status, "export": cmd_export,
             "merge": cmd_merge}
 
 if __name__ == "__main__":

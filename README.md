@@ -7,7 +7,10 @@ You need:
 
 - an internet connection (the first start downloads about 1 GB);
 - about 3 GB of free disk space;
-- a **Claude** account with a **Pro** or **Max** plan (https://claude.ai). The program uses it to look at the bus stops.
+- a paid subscription to **one** of these AI services (the program uses it to look at the bus stops):
+  - **Claude** (Pro or Max plan), https://claude.ai
+  - **ChatGPT** (Plus, Pro or Business plan), https://chatgpt.com
+  - **Gemini** (Google AI Pro or Ultra plan), https://gemini.google.com
 
 Jump to your computer: [Windows](#windows) · [Mac](#mac). AI agents: read [Notes for AI agents](#notes-for-ai-agents) too.
 
@@ -46,29 +49,7 @@ uv --version
 Each line prints a version number (for example `git version 2.47.1`). If one says "not recognized", close
 PowerShell, open it again and retry; if it still fails, run step 2 again.
 
-### 3. Install Claude Code
-
-```powershell
-irm https://claude.ai/install.ps1 | iex
-```
-
-Close PowerShell and open a new one.
-
-**Check:** `claude --version` prints a version number.
-
-### 4. Log in to Claude
-
-```powershell
-claude
-```
-
-The first time, it asks a few questions: choose the defaults with **Enter**. When it asks how to log in, choose
-your **Claude account (Pro/Max)**; a browser page opens: log in and click **Authorize**.
-When you see the Claude prompt (a box where you can type), type `/exit` and press Enter.
-
-**Check:** `claude auth status` shows `"loggedIn": true`.
-
-### 5. Download the program
+### 3. Download the program
 
 ```powershell
 cd $HOME
@@ -80,7 +61,9 @@ This downloads about 850 MB: it can take several minutes. Wait until the cursor 
 
 **Check:** `dir cotral-maintenance` lists files such as `README.md` and `pyproject.toml`.
 
-Now go to [Start the program](#start-the-program).
+Now go to [Choose your AI service](#choose-your-ai-service).
+
+---
 
 ---
 
@@ -108,11 +91,11 @@ Close Terminal (**Cmd + Q**) and open it again.
 **Check:** `brew --version` prints a version number. If it says "command not found", run the **Next steps**
 lines shown at the end of the install (or run the install again to see them).
 
-### 3. Install Git, Git LFS, uv, Google Chrome and Claude Code
+### 3. Install Git, Git LFS, uv and Google Chrome
 
 ```bash
 brew install git git-lfs uv
-brew install --cask google-chrome claude-code
+brew install --cask google-chrome
 ```
 
 If it says Google Chrome "is already installed" or "It seems there is already an App", that is fine.
@@ -123,24 +106,11 @@ If it says Google Chrome "is already installed" or "It seems there is already an
 git --version
 git lfs version
 uv --version
-claude --version
 ```
 
 Each line prints a version number.
 
-### 4. Log in to Claude
-
-```bash
-claude
-```
-
-The first time, it asks a few questions: choose the defaults with **Enter**. When it asks how to log in, choose
-your **Claude account (Pro/Max)**; a browser page opens: log in and click **Authorize**.
-When you see the Claude prompt (a box where you can type), type `/exit` and press Enter.
-
-**Check:** `claude auth status` shows `"loggedIn": true`.
-
-### 5. Download the program
+### 4. Download the program
 
 ```bash
 cd ~
@@ -151,6 +121,100 @@ git clone --recurse-submodules https://github.com/ohMaruf/cotral-maintenance.git
 This downloads about 850 MB: it can take several minutes. Wait until the cursor comes back.
 
 **Check:** `ls cotral-maintenance` lists files such as `README.md` and `pyproject.toml`.
+
+Now go to [Choose your AI service](#choose-your-ai-service).
+
+---
+
+## Choose your AI service
+
+Set up **only the one you pay for**. Then choose it in the dashboard: the **Settings** button → **AI service**.
+You can set up more than one and switch later.
+
+### Claude
+
+Install (Windows, in PowerShell):
+
+```powershell
+irm https://claude.ai/install.ps1 | iex
+```
+
+Install (Mac, in Terminal):
+
+```bash
+brew install --cask claude-code
+```
+
+Close the window and open a new one. **Check:** `claude --version` prints a version number.
+
+Log in:
+
+```
+claude
+```
+
+The first time, it asks a few questions: choose the defaults with **Enter**. When it asks how to log in, choose
+your **Claude account (Pro/Max)**; a browser page opens: log in and click **Authorize**.
+When you see the Claude prompt (a box where you can type), type `/exit` and press Enter.
+
+**Check:** `claude auth status` shows `"loggedIn": true`.
+
+### ChatGPT (Codex)
+
+Install (Windows, in PowerShell):
+
+```powershell
+irm https://chatgpt.com/codex/install.ps1 | iex
+```
+
+Install (Mac, in Terminal):
+
+```bash
+brew install --cask codex
+```
+
+Close the window and open a new one. **Check:** `codex --version` prints a version number.
+
+Log in:
+
+```
+codex login
+```
+
+A browser page opens: choose **Sign in with ChatGPT**, log in with your ChatGPT account and allow access.
+Go back to the window when the page says you are signed in.
+
+**Check:** `codex login status` prints `Logged in using ChatGPT`.
+
+### Gemini (Antigravity)
+
+**Mac with the Gemini app installed:** nothing to install, the program uses the one inside the Gemini app. Skip to
+"Log in" and, in its commands, type `/Applications/Gemini.app/Contents/Helpers/agy` instead of `agy`.
+
+Install (Windows, in PowerShell):
+
+```powershell
+irm https://antigravity.google/cli/install.ps1 | iex
+```
+
+Install (Mac without the Gemini app, in Terminal):
+
+```bash
+brew install --cask antigravity-cli
+```
+
+Close the window and open a new one. **Check:** `agy --version` prints a version number.
+
+Log in:
+
+```
+agy login
+```
+
+A browser page opens: log in with the Google account of your Gemini subscription and allow access.
+Go back to the window when the page says you are signed in.
+
+**Check:** `agy models` lists model names, one per line.
 
 ---
 
@@ -214,7 +278,7 @@ go to `chrome://extensions` and click the **reload arrow** on the extension's ca
 | `port 8765 is in use` | The program is already running in another window: use that one, or close it with **Ctrl + C**. |
 | `cannot download https://github.com/...` | Check the internet connection and start again. |
 | `Could not download updates` | Fine when offline: it starts the version you have. |
-| The dashboard says Claude is not logged in | Run `claude`, log in again (step 4), `/exit`, then start again. |
+| The dashboard says the AI service is not installed or not logged in | Repeat its steps in [Choose your AI service](#choose-your-ai-service), then start again. |
 | The dashboard waits for the capture extension | Open Chrome, check the extension is on in `chrome://extensions`, keep the window visible. |
 
 To start over from a clean copy, delete the `cotral-maintenance` folder and repeat step 5 and
@@ -228,11 +292,12 @@ Follow the same steps for the user's operating system. Rules:
 
 - Run each **Check** after its step and stop at the first one that fails; report the exact output.
 - Steps that need the human: the Windows "allow changes" prompts, the Mac password in Homebrew's installer,
-  the Claude login in the browser (step 4), and loading the Chrome extension. Ask the user to do them, then
+  the AI service login in the browser, and loading the Chrome extension. Ask the user to do them, then
   run the step's check yourself.
 - After a `winget` or `brew` install, the current shell does not see the new commands: start a new shell
   (Windows: a new PowerShell process; Mac: `exec zsh -l`) before the checks.
-- `claude auth status` prints JSON; logged in means `"loggedIn": true`.
+- Logged in means: `claude auth status` shows `"loggedIn": true`; `codex login status` starts with `Logged in`;
+  `agy models` lists models. Set up the service the user pays for; ask which one if unknown.
 - `uv run cotral start` runs until stopped: run it where it can keep running (a separate terminal or a
   background process), add `--no-browser` if there is no desktop, and wait for the line
   `[cotral] Dashboard ready at http://127.0.0.1:8765`. `http://127.0.0.1:8765/api/health` answers when it is up.

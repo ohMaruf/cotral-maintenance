@@ -1,149 +1,240 @@
-# Cotral bus stop maintenance
+# Installation
 
-Finds Cotral bus stops in Google Street View and ranks them by their need of maintenance.
+This guide sets up the program on a **Windows** or **Mac** computer, from nothing. Follow the steps in order.
+Every step ends with a check: do not go on until the check works.
 
-```
-GTFS stop ─► ingest ─────────────────► explore ─────────────────────► score ────────────────► results.csv
-             OSM (Geofabrik) object,    an agent CLI in Street View:    the same CLI one tier     results.xlsx
-             else Places, else GTFS:    finds and confirms the stop,    up, on the stop photos
-             where the search starts    photographs it                  -> a condition
-```
+You need:
 
-The models run on subscription agent CLIs (no API key). Street View images come from the Maps website in
-Chrome, through the capture extension (`capture-extension/`). Every phase stores each stop as soon as it is
-done, so a run can be stopped and resumed anywhere. The dashboard (`cotral_dashboard/` + `dashboard/`)
-queues and watches explorations and exports the results.
+- an internet connection (the first start downloads about 1 GB);
+- about 3 GB of free disk space;
+- a **Claude** account with a **Pro** or **Max** plan (https://claude.ai). The program uses it to look at the bus stops.
 
-More detail: [docs/pipeline.md](docs/pipeline.md) (phases, run format, scores, versions).
-
-## AI agents
-
-Settings, chosen in the dashboard's setup (or with `cotral run --cli CLI --explorer MODEL --scorer MODEL --max-turns N`):
-the AI service (one for exploring and scoring), the model that explores (it also confirms and scans), the model that
-scores, and the explorer's turns per stop. The last used values are kept in the run's `settings.json`
-(`runs/default/settings.json`); a fresh install uses Claude with Haiku, Sonnet and 10 turns.
-
-| CLI | Explores (recommended) | Scores (recommended) | Top tier (not recommended) |
-|---|---|---|---|
-| `claude -p` (Claude Code login) | `haiku` | `sonnet` | `opus` |
-| `codex exec` (ChatGPT login) | `gpt-6-luna` | `gpt-6.1-terra` | `gpt-6.1-sol` |
-| `agy -p` (Antigravity login; `$AGY`, else `agy` on the PATH, else the one in Gemini.app) | `gemini-4-hydrogen-low` | `gemini-4-neon-low` | `gemini-4-argon-low` |
-
-Either model of a CLI can take either role, and the two roles may use different CLIs. Every call runs at the
-lowest effort.
-
-## Inputs: the dataset
-
-The data a run reads is a **dataset**, described by a manifest, `inputs/dataset.toml`: every input file,
-its role, where it came from (URL, date of the data, licence) and its sha256. The files live next to it in
-a separate, private repository, [cotral-maintenance-data](https://github.com/ohMaruf/cotral-maintenance-data),
-included here as a git submodule at `inputs/`, pinned to a commit; the large OSM extracts are in Git LFS.
-
-| Role | File (in `inputs/`) | Used for |
-|---|---|---|
-| `gtfs` | `GTFS_COTRAL.zip`: the Cotral feed of 2026-10-28, unzipped into `GTFS_COTRAL/` | every run |
-| `osm` | `osm/centro-latest.osm.pbf`, `osm/sud-latest.osm.pbf`: Geofabrik's extracts of 2026-11-06 (ODbL) | the OSM store (`data/osm/osm.sqlite3`): roads and mapped stops |
-| `sign`, `lookalike` | `GROUND_TRUTH/stop_sign_reference.png`, `GROUND_TRUTH/lookalikes/*.png` | the explorer |
-| `reference` | `GROUND_TRUTH/*.xlsx`: verified stop positions | experiments only |
-
-The Google Maps key for Places is built in (`cotral_maintenance/settings.py`); `MAPS_API_KEY` and
-`MAPS_API_REFERRER` in the environment or `.env` override it. Only ingest needs it: Places gives the search start
-of a stop that OSM does not map, capped at Places' free tier (5,000 a month).
-
-**Why the files are copied, not downloaded.** Geofabrik's `-latest` extracts and the operator's feed
-change over time, and old versions disappear; a run made from a URL cannot be repeated later. The data
-repository keeps the exact bytes; the manifest's sha256 proves them. A file that is missing is fetched
-from its URL and **accepted only if its sha256 matches**: a URL that has moved on is refused, not used.
-The OSM store is rebuilt from the extracts on each machine (`cotral osm build`, a few minutes) and
-records their sha256, so the results' ingest version names the data, the same on every machine.
-
-```bash
-git clone --recurse-submodules https://github.com/ohMaruf/cotral-maintenance.git   # code + inputs/ (+ LFS)
-git submodule update --init inputs && git -C inputs lfs pull   # in a clone made without --recurse-submodules
-uv run cotral inputs check                  # every file against its sha256
-uv run cotral inputs fetch                  # fetch what is missing, unzip the GTFS into GTFS_COTRAL/ (once)
-uv run --extra osm cotral osm build         # the OSM store from the extracts (once)
-```
-
-**Updating the data** (a new feed, newer OSM): in the data repository, replace the file (for OSM,
-`uv run cotral osm download` fetches the newest extracts in place and prints their sha256), update its
-`sha256` and dates in `dataset.toml`, commit and push; here, `git -C inputs pull origin main` and commit
-the new `inputs` pointer. Then start new runs: an unzipped feed and a built store are never replaced by
-the setup (a run is tied to the data it started with), so remove `GTFS_COTRAL/` and
-`data/osm/osm.sqlite3` and fetch / build again.
-
-**Another city or operator.** Make a data repository like `cotral-maintenance-data`, with a
-`dataset.toml` listing the operator's GTFS zip, OSM extracts that cover its network (from Geofabrik or
-any other source) and reference images of its stop sign, and point `COTRAL_DATASET` at it (or use it
-as the `inputs` submodule). What is still Cotral-specific in the code: the explorer's prompt and the
-scorer's wording ("a Cotral bus stop in Lazio"), and the `f<digits>` stop-id filter that selects the
-operator's own stops in the GTFS.
-
-Other locations can be set in `.env` or the environment: `COTRAL_DATASET` (default `inputs/dataset.toml`),
-`COTRAL_GTFS` (`GTFS_COTRAL/`), `COTRAL_OSM_STORE` (`data/osm/osm.sqlite3`), `COTRAL_RUNS` (`runs/`),
-`COTRAL_CACHE` (`data/cache/`) (see `cotral_maintenance/settings.py`).
+Jump to your computer: [Windows](#windows) · [Mac](#mac). AI agents: read [Notes for AI agents](#notes-for-ai-agents) too.
 
 ---
 
-## Street View capture
+## Windows
 
-Build the extension once and load it unpacked in Chrome (`chrome://extensions`, developer mode, "Load
-unpacked", `capture-extension/dist`):
+### 1. Open PowerShell
 
-```bash
-cd capture-extension && eval "$(fnm env)" && fnm use --install-if-missing && npm ci && npm run build
+Press the **Windows key**, type `PowerShell`, and click **Windows PowerShell**. A window with a blinking cursor opens.
+This is where you type (or paste) the commands of this guide: paste with a **right-click**, then press **Enter**.
+
+### 2. Install Git, Google Chrome and uv
+
+Paste this and press Enter. Answer `Y` if it asks to accept terms. It takes a few minutes.
+
+```powershell
+winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+winget install --id Google.Chrome -e --accept-source-agreements --accept-package-agreements
+winget install --id astral-sh.uv -e --accept-source-agreements --accept-package-agreements
 ```
 
-While a run explores, keep the Chrome window the extension drives visible and the display on: it connects
-to the pipeline over a local WebSocket and captures the Maps website's views.
+If Windows asks "Do you want to allow this app to make changes?", click **Yes**.
+"Found an existing package already installed" is fine: it means you already have it.
 
-## Run
+**Close the PowerShell window and open a new one** (step 1): the new programs are only found by new windows.
 
-```bash
-uv run cotral run --stop-id f13457   # ingest, explore and score one stop in runs/default
+**Check:**
+
+```powershell
+git --version
+git lfs version
+uv --version
 ```
 
-Every command works on `runs/default` unless a run name is given first (`cotral run RUN ...`).
+Each line prints a version number (for example `git version 2.47.1`). If one says "not recognized", close
+PowerShell, open it again and retry; if it still fails, run step 2 again.
 
-| Command | Does |
+### 3. Install Claude Code
+
+```powershell
+irm https://claude.ai/install.ps1 | iex
+```
+
+Close PowerShell and open a new one.
+
+**Check:** `claude --version` prints a version number.
+
+### 4. Log in to Claude
+
+```powershell
+claude
+```
+
+The first time, it asks a few questions: choose the defaults with **Enter**. When it asks how to log in, choose
+your **Claude account (Pro/Max)**; a browser page opens: log in and click **Authorize**.
+When you see the Claude prompt (a box where you can type), type `/exit` and press Enter.
+
+**Check:** `claude auth status` shows `"loggedIn": true`.
+
+### 5. Download the program
+
+```powershell
+cd $HOME
+git lfs install
+git clone --recurse-submodules https://github.com/ohMaruf/cotral-maintenance.git
+```
+
+This downloads about 850 MB: it can take several minutes. Wait until the cursor comes back.
+
+**Check:** `dir cotral-maintenance` lists files such as `README.md` and `pyproject.toml`.
+
+Now go to [Start the program](#start-the-program).
+
+---
+
+## Mac
+
+### 1. Open Terminal
+
+Press **Cmd + Space**, type `Terminal`, and press **Enter**. A window with a blinking cursor opens.
+This is where you type (or paste) the commands of this guide: paste with **Cmd + V**, then press **Enter**.
+
+### 2. Install Homebrew
+
+Homebrew installs the other programs. Paste this and press Enter:
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+- It asks for your **Mac password**: type it and press Enter. Nothing appears while you type: that is normal.
+- It may ask to press **Enter** to continue, and to install the "Command Line Tools": accept.
+- When it ends, if it shows **Next steps** with lines to run, copy those lines, paste them and press Enter.
+
+Close Terminal (**Cmd + Q**) and open it again.
+
+**Check:** `brew --version` prints a version number. If it says "command not found", run the **Next steps**
+lines shown at the end of the install (or run the install again to see them).
+
+### 3. Install Git, Git LFS, uv, Google Chrome and Claude Code
+
+```bash
+brew install git git-lfs uv
+brew install --cask google-chrome claude-code
+```
+
+If it says Google Chrome "is already installed" or "It seems there is already an App", that is fine.
+
+**Check:**
+
+```bash
+git --version
+git lfs version
+uv --version
+claude --version
+```
+
+Each line prints a version number.
+
+### 4. Log in to Claude
+
+```bash
+claude
+```
+
+The first time, it asks a few questions: choose the defaults with **Enter**. When it asks how to log in, choose
+your **Claude account (Pro/Max)**; a browser page opens: log in and click **Authorize**.
+When you see the Claude prompt (a box where you can type), type `/exit` and press Enter.
+
+**Check:** `claude auth status` shows `"loggedIn": true`.
+
+### 5. Download the program
+
+```bash
+cd ~
+git lfs install
+git clone --recurse-submodules https://github.com/ohMaruf/cotral-maintenance.git
+```
+
+This downloads about 850 MB: it can take several minutes. Wait until the cursor comes back.
+
+**Check:** `ls cotral-maintenance` lists files such as `README.md` and `pyproject.toml`.
+
+---
+
+## Start the program
+
+Same on Windows (PowerShell) and Mac (Terminal):
+
+```
+cd ~/cotral-maintenance
+uv run cotral start
+```
+
+The **first start takes 5 to 15 minutes**: it installs what it needs, prepares the bus stop data and builds the
+road map. Lines starting with `[cotral]` tell you what it is doing. It is ready when it prints
+
+```
+[cotral] Dashboard ready at http://127.0.0.1:8765
+```
+
+and the dashboard opens in your browser. If it does not open, open http://127.0.0.1:8765 in Chrome.
+
+**Keep this window open** while you use the program. To stop it, click the window and press **Ctrl + C**.
+
+### Install the Chrome extension (once)
+
+The program looks at Google Street View through a small Chrome extension. On the first start it prints the
+folder of the extension, for example `C:\Users\you\cotral-maintenance\capture-extension\dist` or
+`/Users/you/cotral-maintenance/capture-extension/dist`.
+
+1. Open **Google Chrome** and go to `chrome://extensions` (type it in the address bar).
+2. Turn on **Developer mode** (switch at the top right).
+3. Click **Load unpacked**, open the folder printed above (`cotral-maintenance` → `capture-extension` → `dist`)
+   and click **Select** (Windows: **Select Folder**).
+
+**Check:** a card named **Cotral Street View Capture** is shown in `chrome://extensions` and its switch is on.
+
+While the program explores bus stops, keep that Chrome window open and visible, and do not let the computer
+go to sleep.
+
+### Next times
+
+Open PowerShell (Windows) or Terminal (Mac) and run:
+
+```
+cd ~/cotral-maintenance
+uv run cotral start
+```
+
+It downloads the latest version by itself before starting. If it prints that the extension was downloaded again,
+go to `chrome://extensions` and click the **reload arrow** on the extension's card.
+
+---
+
+## If something goes wrong
+
+| Message | What to do |
 |---|---|
-| `uv run cotral run --limit N` | the first N stops of the sample (raising N later extends the same sample) |
-| `uv run cotral run --stop-id f13457` | given stops (repeatable) |
-| `uv run cotral run --resume` | continue the run: only what is not done yet |
-| `uv run cotral run --resume --phases score --force score` | score the run's stops again |
-| `uv run cotral status` | progress, versions, invocations |
-| `uv run cotral export` | rewrite `runs/default/results.csv` and `results.xlsx` |
-| `uv run cotral merge NEW A B` | a new run from runs A and B: per stop, a found row wins, then the later run |
+| `winget` is not recognized (Windows) | Install **App Installer** from the Microsoft Store, then open a new PowerShell. |
+| `... is not recognized` (Windows) or `command not found` (Mac) | Close the window, open a new one, retry. Still failing: repeat the install step of that program. |
+| `Git LFS is missing` | Windows: run step 2 again. Mac: `brew install git-lfs`. Then `git lfs install` and start again. |
+| `port 8765 is in use` | The program is already running in another window: use that one, or close it with **Ctrl + C**. |
+| `cannot download https://github.com/...` | Check the internet connection and start again. |
+| `Could not download updates` | Fine when offline: it starts the version you have. |
+| The dashboard says Claude is not logged in | Run `claude`, log in again (step 4), `/exit`, then start again. |
+| The dashboard waits for the capture extension | Open Chrome, check the extension is on in `chrome://extensions`, keep the window visible. |
 
-A run refuses to mix scores from different code or prompt versions; `cotral run` says what to do when that
-happens (see "Versions" in [docs/pipeline.md](docs/pipeline.md)).
+To start over from a clean copy, delete the `cotral-maintenance` folder and repeat step 5 and
+[Start the program](#start-the-program).
 
-## Dashboard
+---
 
-Needs [uv](https://docs.astral.sh/uv/) and [fnm](https://github.com/Schniz/fnm) (`brew install uv fnm`).
-`start.sh` installs the Python and Node dependencies.
+## Notes for AI agents
 
-```bash
-./start.sh                 # runs/default: http://localhost:4200 (BFF on :8765)
-./start.sh --prod          # build once, served by the BFF on :8765
-./start.sh --no-router     # view only
-```
+Follow the same steps for the user's operating system. Rules:
 
-## Tests
-
-```bash
-uv run pytest -q                                                    # Python: pipeline, BFF
-cd dashboard && eval "$(fnm env)" && fnm use && npm run check       # Angular
-```
-
-## Repository
-
-| Path | What |
-|---|---|
-| `cotral_maintenance/` | the pipeline, `cotral` CLI |
-| `cotral_dashboard/`, `dashboard/` | the dashboard: BFF (FastAPI, hosts the exploration router) and web app (Angular) |
-| `capture-extension/` | the Chrome extension that captures Street View from the Maps website |
-| `docs/` | pipeline, explorer design and harness versions |
-| `experiments/` | scratch experiments, not part of the pipeline |
-| `inputs/` | the data repository (submodule): `dataset.toml`, the GTFS zip, the OSM extracts (LFS), ground truth |
-| `runs/`, `data/` | runs and caches (not in git) |
+- Run each **Check** after its step and stop at the first one that fails; report the exact output.
+- Steps that need the human: the Windows "allow changes" prompts, the Mac password in Homebrew's installer,
+  the Claude login in the browser (step 4), and loading the Chrome extension. Ask the user to do them, then
+  run the step's check yourself.
+- After a `winget` or `brew` install, the current shell does not see the new commands: start a new shell
+  (Windows: a new PowerShell process; Mac: `exec zsh -l`) before the checks.
+- `claude auth status` prints JSON; logged in means `"loggedIn": true`.
+- `uv run cotral start` runs until stopped: run it where it can keep running (a separate terminal or a
+  background process), add `--no-browser` if there is no desktop, and wait for the line
+  `[cotral] Dashboard ready at http://127.0.0.1:8765`. `http://127.0.0.1:8765/api/health` answers when it is up.
+- It is safe to run `uv run cotral start` again after a failure: every step it finished is kept.
+- Other options: `uv run cotral start --help`.

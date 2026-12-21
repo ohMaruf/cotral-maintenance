@@ -47,13 +47,17 @@ def child_env() -> dict:
     return {k: v for k, v in os.environ.items() if k not in CHILD_ENV_DROP}
 
 
+def exe(argv: list[str]) -> list[str]:
+    return [shutil.which(argv[0]) or argv[0], *argv[1:]]
+
+
 def agy_binary() -> str:
     return os.environ.get("AGY") or shutil.which("agy") or AGY_APP
 
 
 def _version(argv: list[str]) -> str:
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=30, env=child_env()).stdout.strip()
+        return subprocess.run(exe(argv), capture_output=True, text=True, timeout=30, env=child_env()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return "unknown"
 
@@ -69,7 +73,7 @@ class CliStatus:
 
 def _probe(argv: list[str]) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=STATUS_TIMEOUT_S, env=child_env(),
+        return subprocess.run(exe(argv), capture_output=True, text=True, timeout=STATUS_TIMEOUT_S, env=child_env(),
                               stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -202,7 +206,7 @@ class ClaudeCodeClient:
             command += ["--system-prompt", system]
         started = time.monotonic()
         try:
-            run = subprocess.run(command, input=json.dumps(message) + "\n", capture_output=True, text=True,
+            run = subprocess.run(exe(command), input=json.dumps(message) + "\n", capture_output=True, text=True,
                                  env=child_env(), cwd=self.cwd, timeout=VISION_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             return 0, "timed out", time.monotonic() - started
@@ -278,7 +282,7 @@ class CodexClient:
                                  images)
         started = time.monotonic()
         try:
-            run = subprocess.run(command, input="\n".join(lines), capture_output=True, text=True, env=child_env(),
+            run = subprocess.run(exe(command), input="\n".join(lines), capture_output=True, text=True, env=child_env(),
                                  timeout=VISION_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             return 0, "timed out", time.monotonic() - started
@@ -351,7 +355,7 @@ class AgyClient:
         prompt = "\n".join(lines)
         started = time.monotonic()
         try:
-            run = subprocess.run(_agy_command(self.model, self.AGENT, prompt, VISION_TIMEOUT_S), capture_output=True,
+            run = subprocess.run(exe(_agy_command(self.model, self.AGENT, prompt, VISION_TIMEOUT_S)), capture_output=True,
                                  text=True, env=child_env(), cwd=self.root, timeout=VISION_TIMEOUT_S + 30,
                                  stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
@@ -675,7 +679,7 @@ class CliExplorer:
             with _Http(_server(gate, self.backend.deliver)) as http:
                 command, cwd = self.backend.prepare(self.model, self.prompt, task, http.url, self.max_turns, work,
                                                     self.cwd)
-                agent = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                agent = subprocess.Popen(exe(command), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, text=True, env=child_env(), cwd=cwd)
                 threading.Thread(target=self._watch, args=(agent, gate), daemon=True).start()
                 result = None

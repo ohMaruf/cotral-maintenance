@@ -84,7 +84,7 @@ def test_the_login_checks_read_each_cli(monkeypatch):
                "agy": "Fetching available models...\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n"}
 
     def run(argv, **kwargs):
-        name = "agy" if argv[0].endswith("agy") else argv[0]
+        name = argv[0].rsplit("/", 1)[-1]
         return subprocess.CompletedProcess(argv, 1 if name == "codex" else 0, outputs[name], "")
     monkeypatch.setattr(agent.subprocess, "run", run)
     monkeypatch.setattr(agent.shutil, "which", lambda name: f"/bin/{name}")

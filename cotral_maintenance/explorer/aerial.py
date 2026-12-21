@@ -180,7 +180,7 @@ def _label(d, xy, text: str, font, fg, bg=(255, 255, 255, 225), taken: list | No
 
 
 def _font(size: int):
-    for f in ("DejaVuSans-Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    for f in ("DejaVuSans-Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "arialbd.ttf",
               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
         try:
             return ImageFont.truetype(f, size)

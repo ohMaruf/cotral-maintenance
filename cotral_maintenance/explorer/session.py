@@ -851,7 +851,7 @@ class Session:
             file = folder / f"{photo.index:02d}_{len(pieces) + 1}.jpg"
             image.crop((left, 0, right, strip.height)).save(file, quality=92)
             answer = self.scanner(file)
-            piece = {"file": str(file.relative_to(self.run_dir)), "left": left, "width": right - left, "hits": [],
+            piece = {"file": file.relative_to(self.run_dir).as_posix(), "left": left, "width": right - left, "hits": [],
                      "cover": [], "shelters": [], "failed": answer is None}
             if answer is None:
                 failed += 1
@@ -1854,7 +1854,7 @@ class Session:
 
     def _log(self, tool: str, args: dict, result: ToolResult) -> ToolResult:
         self.events.append({"seq": len(self.events) + 1, "at": utc_now(), "tool": tool, "args": args,
-                            "result": result.text, "photos": [str(p.relative_to(self.run_dir)) if p.is_relative_to(self.run_dir) else p.name
+                            "result": result.text, "photos": [p.relative_to(self.run_dir).as_posix() if p.is_relative_to(self.run_dir) else p.name
                                                        for p in result.images],
                             "photos_used": len(self.photos), "budget_used": self.explore_used, "error": None})
         self.save()
@@ -1884,7 +1884,7 @@ class Session:
             "path": [list(w.latlon(p)) for p in w.path.points], "start_s": w.path.start_s,
             "starts": [asdict(s) for s in w.starts], "hints": [asdict(h) for h in w.hints],
             "others": [asdict(o) for o in w.others], "found_others": [asdict(o) for o in w.found],
-            "aerial": (str(self.aerial.relative_to(self.run_dir)) if self.aerial is not None
+            "aerial": (self.aerial.relative_to(self.run_dir).as_posix() if self.aerial is not None
                        and self.aerial.is_relative_to(self.run_dir) else self.aerial is not None),
             "ring": {"start_m": self.ring_start_m, "floor_m": self.ring_floor_m, "aimed": self.aimed,
                      "ring_m": self.ring_m},

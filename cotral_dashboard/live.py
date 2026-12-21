@@ -182,4 +182,4 @@ class LiveWork:
             return []
         images = [p for p in (folder / "maps").iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES]
         ordered = sorted(images, key=lambda p: (p.stat().st_mtime_ns, p.name))
-        return [str(p.relative_to(folder)) for p in ordered]
+        return [p.relative_to(folder).as_posix() for p in ordered]

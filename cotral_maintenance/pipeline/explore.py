@@ -262,7 +262,7 @@ def _store(ctx: ExploreContext, base: dict, session: Session, ended: str, turns:
     shas: dict[str, str] = {}
     for path in sorted(work.rglob("*")):
         if path.is_file() and path.suffix.lower() in (".jpg", ".jpeg", ".png"):
-            shas[str(path.relative_to(work))] = ctx.run.put_media(path.read_bytes())
+            shas[path.relative_to(work).as_posix()] = ctx.run.put_media(path.read_bytes())
     record = session.record()
     record = json.loads(json.dumps(record), object_hook=lambda d: _rewrite(d, shas))
     outcome = record["outcome"] or {}

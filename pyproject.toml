@@ -40,3 +40,6 @@ packages = ["cotral_maintenance", "cotral_dashboard"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.uv]
+constraint-dependencies = ["cryptography>=51"]

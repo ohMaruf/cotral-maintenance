@@ -238,8 +238,8 @@ cd ~/cotral-maintenance
 uv run cotral start
 ```
 
-The **first start takes 10 to 20 minutes**: it installs what it needs (Python, Node.js and their packages),
-prepares the bus stop data, builds the road map, the dashboard and the Chrome extension. Lines starting with `[cotral]` tell you what it is doing. It is ready when it prints
+The **first start takes 5 to 15 minutes**: it installs what it needs, prepares the bus stop data, builds the road
+map and gets the dashboard and the Chrome extension. Lines starting with `[cotral]` tell you what it is doing. It is ready when it prints
 
 ```
 [cotral] Dashboard ready at http://127.0.0.1:8765
@@ -257,7 +257,7 @@ do the next step.
 ## Install the Chrome extension
 
 The program looks at Google Street View through a small Chrome extension. You install it once, after the first
-start (the first start builds it). Leave the program's window open and do this in Chrome.
+start (the first start gets it). Leave the program's window open and do this in Chrome.
 
 The extension is in the folder `cotral-maintenance` → `capture-extension` → `dist` in your home folder. The first
 start also prints its full path, for example `C:\Users\you\cotral-maintenance\capture-extension\dist` or
@@ -286,8 +286,8 @@ uv run cotral start
 ```
 
 It downloads the latest version by itself before starting. When the code of the dashboard or of the extension
-changed (an update, or your own edits), it builds them again first. If it prints that the Chrome extension was
-built, go to `chrome://extensions` and click the **reload arrow** on the **Cotral Street View Capture** card.
+changed (an update, or your own edits), it gets or builds them again first (building can take a few minutes). If it
+prints that the Chrome extension is new or updated, go to `chrome://extensions` and click the **reload arrow** on the **Cotral Street View Capture** card.
 
 ---
 

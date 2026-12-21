@@ -137,10 +137,16 @@ queues and watches explorations and exports the results.
 
 ### Builds
 
-`cotral start` builds `dashboard/` and `capture-extension/` with Node from `dashboard/.node-version` (through
-`fnm exec`, no shell setup) when their sources changed: the sha256 of every file git lists for the project
-(tracked and untracked, not ignored) and the Node version, kept in `dist/.source-stamp`. `npm ci` runs only
-when `package-lock.json` is newer than the installed one. Edits show on the next start; after a rebuilt
+`cotral start` makes sure `dashboard/dist` and `capture-extension/dist` match their sources. The sources'
+fingerprint is the sha256 of the git blob id of every file git lists for the project (tracked and untracked,
+not ignored, so the same on Windows with CRLF checkouts) and the Node version in `dashboard/.node-version`; it is
+kept in `dist/.source-stamp`. When the fingerprint changed, it first tries the GitHub release `prebuilt` for
+`<project>-<fingerprint>.zip`; if there is none (edited sources, or nothing published for them) it builds with
+Node through `fnm exec` (`npm ci` only when `package-lock.json` is newer than the installed one).
+
+After committing a change to `dashboard/` or `capture-extension/`, run `uv run cotral publish-builds` (needs
+`fnm` and `gh`): it builds both from a clean worktree of the last commit and uploads the zips that are not yet
+published, so first starts skip Node. Without it, starts still work, building with Node. After a new
 extension, reload it in `chrome://extensions`.
 
 ### AI agents

@@ -256,7 +256,7 @@ def wait_healthy(process: subprocess.Popen, port: int) -> None:
 
 
 def extension_help() -> None:
-    say("The Chrome extension was built. In Chrome, open chrome://extensions:")
+    say("The Chrome extension is new or updated. In Chrome, open chrome://extensions:")
     say("  first time: switch on 'Developer mode' (top right), click 'Load unpacked' and choose this folder:")
     say(f"    {dist('capture-extension')}")
     say("  already installed: click the reload arrow on the 'Cotral Street View Capture' card.")

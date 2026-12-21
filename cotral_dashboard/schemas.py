@@ -267,6 +267,7 @@ class SettingsView(BaseModel):
     turns: TurnLimits
     live: bool
     running_with_other_settings: int
+    extension_dir: str
 
 
 class CliStatus(BaseModel):

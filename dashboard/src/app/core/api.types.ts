@@ -232,6 +232,7 @@ export interface SettingsView {
   turns: TurnLimits;
   live: boolean;
   running_with_other_settings: number;
+  extension_dir: string;
 }
 
 export interface CliStatus {

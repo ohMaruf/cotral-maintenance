@@ -24,12 +24,13 @@ import { AgentSettings, SettingsView } from '../../core/api.types';
 import { SettingsStore } from '../../core/settings.store';
 import { modelNamed, readiness, reachFor, tagOf, withService } from '../../core/settings-text';
 import { AiLogo, SERVICE_LOGO } from './ai-logo';
+import { ExtensionStep } from './extension-step';
 import { ModelPicker } from './model-picker';
 import { ServicePicker } from './service-picker';
 import { TurnsPicker } from './turns-picker';
 
 interface Step {
-  id: 'ai' | 'models' | 'turns' | 'review';
+  id: 'ai' | 'models' | 'turns' | 'extension' | 'review';
   label: string;
   title: string;
   lead: string;
@@ -55,6 +56,12 @@ const STEPS: Step[] = [
     lead: "How many steps the AI may take to find one stop. It starts at the stop's expected position and widens its search as it looks around, so more turns let it search further. More turns also take longer and use more of your subscription.",
   },
   {
+    id: 'extension',
+    label: 'Chrome',
+    title: 'Add the Chrome extension',
+    lead: 'The AI looks at stops through Google Chrome. This one-time step connects Chrome to this dashboard. It only works in Google Chrome.',
+  },
+  {
     id: 'review',
     label: 'Review',
     title: 'Check and start',
@@ -67,6 +74,7 @@ const STEPS: Step[] = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     AiLogo,
+    ExtensionStep,
     LucideArrowLeft,
     LucideArrowRight,
     LucideCheck,
@@ -125,6 +133,9 @@ const STEPS: Step[] = [
           }
           @case ('turns') {
             <app-turns-picker [view]="view()" [(draft)]="draft" />
+          }
+          @case ('extension') {
+            <app-extension-step [folder]="view().extension_dir" />
           }
           @case ('review') {
             <dl class="review">

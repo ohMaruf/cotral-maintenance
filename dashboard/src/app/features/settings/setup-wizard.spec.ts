@@ -2,7 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CliStatus } from '../../core/api.types';
-import { cliStatus, settingsView } from '../../core/testing';
+import { DashboardStore } from '../../core/dashboard.store';
+import { cliStatus, routerState, settingsView } from '../../core/testing';
 import { SetupWizard } from './setup-wizard';
 
 describe('SetupWizard', () => {
@@ -43,7 +44,7 @@ describe('SetupWizard', () => {
     http.verify();
   });
 
-  it('walks the four steps with Next and Back', async () => {
+  it('walks the five steps with Next and Back', async () => {
     await create();
     expect(heading()).toBe('Choose your AI');
     expect(el().querySelector('[aria-current="step"]')?.textContent).toContain('Your AI');
@@ -53,10 +54,12 @@ describe('SetupWizard', () => {
     click('Next');
     expect(heading()).toBe('Choose the turns per stop');
     click('Next');
+    expect(heading()).toBe('Add the Chrome extension');
+    click('Next');
     expect(heading()).toBe('Check and start');
     expect(el().textContent).toContain('Save and start');
     click('Back');
-    expect(heading()).toBe('Choose the turns per stop');
+    expect(heading()).toBe('Add the Chrome extension');
   });
 
   it('submits with Enter to go forward, and lets earlier steps be reopened', async () => {
@@ -97,6 +100,7 @@ describe('SetupWizard', () => {
     fixture.detectChanges();
     click('Next');
     click('Next');
+    click('Next');
     expect(el().querySelector('.review')!.textContent).toContain('Claude Opus');
     expect(el().querySelector('.review')!.textContent).toContain('Not recommended');
     expect(el().querySelector('.review')!.textContent).toContain('~220 m');
@@ -112,8 +116,67 @@ describe('SetupWizard', () => {
     await fixture.whenStable();
   });
 
+  describe('extension step', () => {
+    const open = async () => {
+      await create();
+      click('Next');
+      click('Next');
+      click('Next');
+    };
+    const status = () => el().querySelector('.link')!.textContent!;
+
+    it('shows the instructions and the folder', async () => {
+      await open();
+      expect(heading()).toBe('Add the Chrome extension');
+      expect(el().textContent).toContain('chrome://extensions');
+      expect(el().textContent).toContain('Developer mode');
+      expect(el().textContent).toContain('Load unpacked');
+      expect(el().textContent).toContain(settingsView().extension_dir);
+    });
+
+    it('copies the folder to the clipboard', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal('navigator', { clipboard: { writeText } });
+      await open();
+      click('Copy');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(writeText).toHaveBeenCalledWith(settingsView().extension_dir);
+      expect(el().textContent).toContain('Copied');
+      vi.unstubAllGlobals();
+    });
+
+    it('switches from waiting to connected by itself', async () => {
+      const store = TestBed.inject(DashboardStore);
+      store.state.set(routerState({ capture: { connected: false, slots: 0 } }));
+      await open();
+      expect(status()).toContain('Waiting for the extension');
+      expect(el().textContent).toContain('finish this later');
+      store.state.set(routerState({ capture: { connected: true, slots: 4 } }));
+      fixture.detectChanges();
+      expect(status()).toContain('Connected');
+      expect(el().textContent).not.toContain('finish this later');
+    });
+
+    it('stays neutral when the dashboard cannot explore', async () => {
+      TestBed.inject(DashboardStore).state.set(routerState({ capture: null }));
+      await open();
+      expect(status()).toContain('only be checked while the dashboard can explore');
+    });
+
+    it('does not block Next', async () => {
+      TestBed.inject(DashboardStore).state.set(
+        routerState({ capture: { connected: false, slots: 0 } }),
+      );
+      await open();
+      click('Next');
+      expect(heading()).toBe('Check and start');
+    });
+  });
+
   it('shows the 422 message on the review step', async () => {
     await create();
+    click('Next');
     click('Next');
     click('Next');
     click('Next');

@@ -258,6 +258,8 @@ do the next step.
 
 The program looks at Google Street View through a small Chrome extension. You install it once, after the first
 start (the first start gets it). Leave the program's window open and do this in Chrome.
+The dashboard's welcome screen shows the same steps, with a **Copy** button for the folder, and turns to
+**Connected** when the extension is installed.
 
 The extension is in the folder `cotral-maintenance` → `capture-extension` → `dist` in your home folder. The first
 start also prints its full path, for example `C:\Users\you\cotral-maintenance\capture-extension\dist` or

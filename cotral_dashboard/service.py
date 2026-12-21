@@ -18,6 +18,7 @@ from cotral_maintenance.runstore import RunStore
 from cotral_maintenance import settings as S
 
 from . import explorations as stored
+from .config import REPO_ROOT
 from .live import LiveSnapshot, LiveWork, live_url
 from .schemas import (
     AddReport, AgentSettings, Capture, CliOption, CliStatus, Counts, ExplorationSummary, ModelOption, Photo,
@@ -90,7 +91,8 @@ class Service:
             turns=TurnLimits(min=S.MIN_TURNS, max=S.MAX_TURNS, default=S.DEFAULT_TURNS,
                              search_limit_m=int(SEARCH_M),
                              reach_m={str(n): round(max_reach_m(n)) for n in range(S.MIN_TURNS, S.MAX_TURNS + 1)}),
-            live=self.router is not None, running_with_other_settings=others)
+            live=self.router is not None, running_with_other_settings=others,
+            extension_dir=str(REPO_ROOT / "capture-extension" / "dist"))
 
     def put_settings(self, body: AgentSettings) -> SettingsView:
         with self._settings_lock:

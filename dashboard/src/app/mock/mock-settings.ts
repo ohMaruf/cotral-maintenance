@@ -106,6 +106,7 @@ export function mockSettingsView(): SettingsView {
     },
     live: false,
     running_with_other_settings: 0,
+    extension_dir: '/Users/you/cotral-maintenance/capture-extension/dist',
   };
 }
 

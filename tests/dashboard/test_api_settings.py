@@ -92,3 +92,10 @@ def test_the_login_checks_read_each_cli(monkeypatch):
     claude, codex, agy = agent.cli_statuses()
     assert (claude.logged_in, codex.logged_in, agy.logged_in) == (False, False, True)
     assert agy.models == ["gemini-4-hydrogen-low"]
+
+
+def test_the_view_names_the_extension_folder(view_client):
+    from cotral_dashboard.config import REPO_ROOT
+
+    folder = view_client.get("/api/settings").json()["extension_dir"]
+    assert folder == str(REPO_ROOT / "capture-extension" / "dist")

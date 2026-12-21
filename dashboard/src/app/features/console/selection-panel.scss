@@ -107,12 +107,16 @@ header {
   line-height: 1.25;
   font-size: 12.5px;
 
-  a {
-    color: var(--ink);
-    text-decoration: none;
+  a,
+  span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  a {
+    color: var(--ink);
+    text-decoration: none;
 
     &:hover {
       text-decoration: underline;

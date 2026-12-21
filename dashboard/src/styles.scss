@@ -428,3 +428,11 @@ textarea.field {
     animation-duration: 2.4s;
   }
 }
+
+.cdk-virtual-scroll-orientation-vertical {
+  overflow-x: hidden;
+
+  .cdk-virtual-scroll-content-wrapper {
+    width: 100%;
+  }
+}

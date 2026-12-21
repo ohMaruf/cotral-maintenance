@@ -74,6 +74,7 @@ class Router:
         self.paused = bool(self.run.get_meta("router:paused", False))
         self.pause_reason: str | None = None
         self._cond = threading.Condition()
+        self._ingesting = threading.Lock()
         self._running: dict[str, tuple[threading.Event, threading.Thread, AgentSettings]] = {}
         self._scoring: dict[str, threading.Thread] = {}
         self._requeue: set[str] = set()
@@ -141,8 +142,9 @@ class Router:
                                         "not_ingested": []}
         report["unknown"] = [i for i in ids if i not in known]
         ids = [i for i in ids if i in known]
-        self.opened.select([known[i] for i in ids])
-        self.opened.ingest(ids)
+        with self._ingesting:
+            self.opened.select([known[i] for i in ids])
+            self.opened.ingest(ids)
         started = {r["stop_id"] for r in self.run.query("SELECT stop_id FROM starts")}
         explored = {r["stop_id"] for r in self.run.query("SELECT stop_id FROM explorations")}
         with self._cond:
@@ -150,7 +152,7 @@ class Router:
             with self.run.transaction() as c:
                 rank = c.execute("SELECT COALESCE(MAX(rank), -1) + 1 FROM queue").fetchone()[0]
                 for i in ids:
-                    if states.get(i) in ("queued", "running"):
+                    if states.get(i) in ("queued", "running", "scoring"):
                         report["already_queued"].append(i)
                     elif i not in started:
                         report["not_ingested"].append(i)
@@ -322,7 +324,11 @@ class Router:
             spec = agents.spec("scorer")
             stamp = score_stamp(self.run, spec, self.opened.seq)
             self.run.forget("score", [stop_id])
-            score_stop(self.run, make_scorer(spec), stop_id, stamp)
+            scorer = make_scorer(spec)
+            try:
+                score_stop(self.run, scorer, stop_id, stamp)
+            finally:
+                scorer.close()
         except (ScorerError, OSError, ValueError, KeyError, RuntimeError) as error:
             logger.error("Scoring %s failed: %s", stop_id, error)
             reason = f"{SCORE_FAILED}: {error}"

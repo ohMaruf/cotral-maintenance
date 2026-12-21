@@ -69,7 +69,7 @@ class CaptureServer:
         self.slot_count = 0
         self._connected = threading.Condition()
         self._connection: ServerConnection | None = None
-        self._replies: dict[str, queue.Queue] = {}
+        self._replies: dict[str, tuple[ServerConnection, queue.Queue]] = {}
         self._server: Server | None = None
         self._thread: threading.Thread | None = None
         self._awake: subprocess.Popen | None = None
@@ -129,15 +129,17 @@ class CaptureServer:
                 message = json.loads(raw)
                 if message.get("type") == "ping":
                     connection.send(json.dumps({"type": "ping"}))
-                elif (reply := self._replies.get(str(message.get("id")))) is not None:
-                    reply.put(message)
+                elif (entry := self._replies.get(str(message.get("id")))) is not None and entry[0] is connection:
+                    entry[1].put(message)
         except ConnectionClosed:
             pass
         finally:
             with self._connected:
                 if self._connection is connection:
                     self._connection = None
-            for reply in list(self._replies.values()):
+            for sent_on, reply in list(self._replies.values()):
+                if sent_on is not connection:
+                    continue
                 reply.put({"type": "error", "code": "disconnected", "message": "the extension disconnected"})
             logger.warning("Capture extension disconnected")
 
@@ -154,7 +156,7 @@ class CaptureServer:
         with slots:
             request_id = str(next(self._ids))
             reply: queue.Queue = queue.Queue()
-            self._replies[request_id] = reply
+            self._replies[request_id] = (connection, reply)
             try:
                 connection.send(json.dumps({
                     "type": "capture", "id": request_id, "pano_id": pano_id, "heading": round(shot.heading % 360, 2),

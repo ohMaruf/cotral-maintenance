@@ -195,10 +195,10 @@ def stub_scoring(monkeypatch, router, release: threading.Event, fail: set | None
         release.wait(5)
         if stop_id in fail:
             raise R.ScorerError("no JSON answer")
-        scored.append((stop_id, scorer))
+        scored.append((stop_id, scorer.spec))
 
     monkeypatch.setattr(R, "explore_one", explore_one)
-    monkeypatch.setattr(R, "make_scorer", lambda spec: spec)
+    monkeypatch.setattr(R, "make_scorer", lambda spec: SimpleNamespace(spec=spec, close=lambda: None))
     monkeypatch.setattr(R, "score_stamp", lambda run, spec, seq: ("v", seq))
     monkeypatch.setattr(R, "score_stop", score_stop)
     monkeypatch.setattr(router, "_scorable", lambda stop_id: True)

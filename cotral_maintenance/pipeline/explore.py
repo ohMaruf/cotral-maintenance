@@ -170,7 +170,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading
         line = {"at": utc_now(), **entry}
         with lock:
             transcript.append(line)
-            with live.open("a") as out:
+            with live.open("a", encoding="utf-8") as out:
                 out.write(json.dumps(line) + "\n")
         progress_line(stop_id, entry)
 
@@ -191,7 +191,7 @@ def explore_stop(ctx: ExploreContext, row: dict, shapes: dict, cancel: threading
             return _store_without_search(ctx, base, *made, t0, transcript)
         session = made
         references = [ctx.paths.reference_sign, *ctx.paths.lookalikes]
-        agent = CliExplorer(spec.dialect, spec.model, PROMPT.read_text(), references, draw_map, ROOT,
+        agent = CliExplorer(spec.dialect, spec.model, PROMPT.read_text(encoding="utf-8"), references, draw_map, ROOT,
                             agents.max_turns, should_stop=should_stop)
         ended, turns = agent.run(session, work, log, client)
         if ended == "interrupted":

@@ -21,7 +21,7 @@ class MonthlyLedger:
         self.path = path
         self.free = free or FREE_PER_MONTH
         self.margin = margin
-        self.data: dict[str, dict] = json.loads(path.read_text()) if path.is_file() else {}
+        self.data: dict[str, dict] = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
     @staticmethod
     def month(now: datetime | None = None) -> str:
@@ -44,4 +44,4 @@ class MonthlyLedger:
         entry["tiles"] += tiles
         entry["runs"].append({"run": run, "static": static, "tiles": tiles})
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.data, indent=1))
+        self.path.write_text(json.dumps(self.data, indent=1), encoding="utf-8")

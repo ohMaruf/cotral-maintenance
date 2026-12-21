@@ -242,3 +242,26 @@ def test_merge_copies_every_image_a_stop_refers_to(tmp_path):
     second.close()
     merge(runs / "m", [runs / "a", runs / "b"])
     assert media_path(runs / "m", piece).is_file() and media_path(runs / "m", aerial).is_file()
+
+
+def test_photos_stored_by_file_name_on_windows_are_relinked_from_the_image_cache(run, tmp_path):
+    from cotral_maintenance.pipeline.repair import relink_photos
+
+    cache = tmp_path / "browser_images"
+    cache.mkdir()
+    (cache / "pano_90.0_50.0_0.0_1280x1280.jpg").write_bytes(b"stop-photo")
+    name, gone = "photos/01_pano_90.0_50.0_0.0_1280x1280.jpg", "photos/01_lost_1280x1280.jpg"
+    run.put_exploration({**exploration("f1", photos=[name]), "record": {"photos": [{"file": name}]}},
+                        [photo_row(1, name)], [{"turn": 1}, {"photos": [name]}])
+    run.put_exploration(exploration("f2", photos=[gone]), [photo_row(1, gone)], [])
+
+    report = relink_photos(run, cache)
+
+    sha = run.put_media(b"stop-photo")
+    assert report == {"relinked": ["f1"], "unrecoverable": ["f2"]}
+    assert run.exploration("f1")["stop_photos"] == [sha]
+    assert run.exploration("f1")["record"]["photos"][0]["file"] == sha
+    assert [r["media"] for r in run.query("SELECT media FROM photos WHERE stop_id = 'f1'")] == [sha]
+    lines = run.query("SELECT lines FROM transcripts WHERE stop_id = 'f1'")[0]["lines"].splitlines()
+    assert [json.loads(line) for line in lines] == [{"turn": 1}, {"photos": [sha]}]
+    assert relink_photos(run, cache) == {"relinked": [], "unrecoverable": ["f2"]}

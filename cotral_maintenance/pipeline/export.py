@@ -29,7 +29,7 @@ def rows(run: RunStore, stop_id: str | None = None) -> list[dict]:
                        (stop_id, stop_id)):
         d = dict(r)
         photos = json.loads(d.pop("stop_photos") or "[]")
-        d["stop_photos"] = ";".join(str(media_path(run.root, p).relative_to(run.root)) for p in photos)
+        d["stop_photos"] = ";".join(media_path(run.root, p).relative_to(run.root).as_posix() for p in photos)
         d["camera_lat"], d["camera_lon"], d["camera_heading"] = _camera(run, d["stop_id"], photos)
         d["explorer_model"] = json.loads(d.pop("explorer"))["model"] if d.get("explorer") else None
         d["scorer_model"] = json.loads(d.pop("scorer"))["model"] if d.get("scorer") else None

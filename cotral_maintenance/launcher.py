@@ -53,7 +53,7 @@ def dist(build: str) -> Path:
 def _run(argv: list[str], cwd: Path = REPO, check: bool = True) -> subprocess.CompletedProcess:
     exe = shutil.which(argv[0]) or argv[0]
     try:
-        result = subprocess.run([exe, *argv[1:]], cwd=cwd, capture_output=True, text=True,
+        result = subprocess.run([exe, *argv[1:]], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                 env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     except FileNotFoundError as error:
         raise LaunchError(f"{argv[0]} is not installed: follow the README's setup steps") from error
@@ -74,7 +74,8 @@ def update_code() -> None:
 
 def install_python_packages() -> None:
     uv = os.environ.get("UV") or "uv"
-    _run([uv, "sync", "--inexact", "--quiet", "--extra", "osm", "--extra", "dashboard"])
+    running_exe = ["--no-install-project"] if os.name == "nt" else []
+    _run([uv, "sync", "--inexact", "--quiet", *running_exe, "--extra", "osm", "--extra", "dashboard"])
 
 
 def prepare_data(paths: Paths) -> None:
@@ -90,11 +91,24 @@ def prepare_data(paths: Paths) -> None:
     if not (paths.gtfs / "stops.txt").is_file():
         say("Checking and unpacking the bus stop data (once)")
         fetch(dataset, paths.gtfs)
-    if not paths.osm_store.is_file():
+    if not road_map_built(paths.osm_store):
         say("Building the road map (a few minutes, once)")
         built = subprocess.run([sys.executable, "-m", "cotral_maintenance", "osm", "build"], cwd=REPO)
         if built.returncode != 0:
             raise LaunchError("building the road map failed (see the messages above)")
+
+
+def road_map_built(path: Path) -> bool:
+    import sqlite3
+
+    from .osm_store import OsmStore
+
+    if not path.is_file():
+        return False
+    try:
+        return bool(OsmStore(path).meta().get("built_at"))
+    except sqlite3.Error:
+        return False
 
 
 def installed(build: str) -> str | None:
@@ -176,7 +190,8 @@ def start(run: str, port: int, no_router: bool, update: bool, open_browser: bool
         raise LaunchError(f"port {port} is in use: is the dashboard already open in another window? "
                           f"Close it, or pass --port {port + 1}")
     argv = [sys.executable, "-m", "cotral_dashboard", "serve", "--run", run, "--port", str(port)]
-    process = subprocess.Popen(argv + (["--no-router"] if no_router else []), cwd=REPO)
+    process = subprocess.Popen(argv + (["--no-router"] if no_router else []), cwd=REPO,
+                               env={**os.environ, "PYTHONUTF8": "1"})
     try:
         wait_healthy(process, port)
         url = f"http://127.0.0.1:{port}"

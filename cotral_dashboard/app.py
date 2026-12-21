@@ -1,4 +1,5 @@
 import contextlib
+import mimetypes
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractContextManager, AsyncExitStack
 from pathlib import Path
@@ -15,6 +16,10 @@ Opener = Callable[[], AbstractContextManager[Service]]
 
 
 def mount_frontend(app: FastAPI, dist: Path) -> None:
+    for kind, suffixes in (("text/javascript", (".js", ".mjs")), ("text/css", (".css",)),
+                           ("image/svg+xml", (".svg",)), ("application/json", (".json",)), ("application/manifest+json", (".webmanifest",))):
+        for suffix in suffixes:
+            mimetypes.add_type(kind, suffix)
     @app.get("/{path:path}", include_in_schema=False)
     def frontend(path: str) -> Response:
         if path == "api" or path.startswith("api/"):

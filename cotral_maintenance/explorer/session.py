@@ -1900,7 +1900,7 @@ class Session:
         }
 
     def save(self) -> None:
-        (self.run_dir / "record.json").write_text(json.dumps(self.record(), indent=1, ensure_ascii=False))
+        (self.run_dir / "record.json").write_text(json.dumps(self.record(), indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 def _frange(lo: float, hi: float, step: float):

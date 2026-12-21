@@ -57,7 +57,7 @@ def agy_binary() -> str:
 
 def _version(argv: list[str]) -> str:
     try:
-        return subprocess.run(exe(argv), capture_output=True, text=True, timeout=30, env=child_env()).stdout.strip()
+        return subprocess.run(exe(argv), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, env=child_env()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return "unknown"
 
@@ -73,7 +73,7 @@ class CliStatus:
 
 def _probe(argv: list[str]) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(exe(argv), capture_output=True, text=True, timeout=STATUS_TIMEOUT_S, env=child_env(),
+        return subprocess.run(exe(argv), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=STATUS_TIMEOUT_S, env=child_env(),
                               stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -206,7 +206,7 @@ class ClaudeCodeClient:
             command += ["--system-prompt", system]
         started = time.monotonic()
         try:
-            run = subprocess.run(exe(command), input=json.dumps(message) + "\n", capture_output=True, text=True,
+            run = subprocess.run(exe(command), input=json.dumps(message) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace",
                                  env=child_env(), cwd=self.cwd, timeout=VISION_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             return 0, "timed out", time.monotonic() - started
@@ -282,7 +282,7 @@ class CodexClient:
                                  images)
         started = time.monotonic()
         try:
-            run = subprocess.run(exe(command), input="\n".join(lines), capture_output=True, text=True, env=child_env(),
+            run = subprocess.run(exe(command), input="\n".join(lines), capture_output=True, text=True, encoding="utf-8", errors="replace", env=child_env(),
                                  timeout=VISION_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             return 0, "timed out", time.monotonic() - started
@@ -309,9 +309,9 @@ def _agy_workspace(root: Path, agent: str, description: str, body: str, server: 
     agents.mkdir(parents=True, exist_ok=True)
     if server:
         (root / ".agents" / "mcp_config.json").write_text(json.dumps({"mcpServers": {server: {
-            "url": url, "timeoutSeconds": MCP_TOOL_TIMEOUT_S, "tools": {t: {"eager": True} for t in tools}}}}))
+            "url": url, "timeoutSeconds": MCP_TOOL_TIMEOUT_S, "tools": {t: {"eager": True} for t in tools}}}}), encoding="utf-8")
     (agents / f"{agent}.md").write_text(f"---\nname: {agent}\ndescription: {description}\ntools:\n  - read_file\n"
-                                        f"subagent: false\n---\n{body}\n")
+                                        f"subagent: false\n---\n{body}\n", encoding="utf-8")
 
 
 def _agy_command(model: str, agent: str, prompt: str, timeout_s: int, server: str | None = None) -> list[str]:
@@ -356,7 +356,7 @@ class AgyClient:
         started = time.monotonic()
         try:
             run = subprocess.run(exe(_agy_command(self.model, self.AGENT, prompt, VISION_TIMEOUT_S)), capture_output=True,
-                                 text=True, env=child_env(), cwd=self.root, timeout=VISION_TIMEOUT_S + 30,
+                                 text=True, encoding="utf-8", errors="replace", env=child_env(), cwd=self.root, timeout=VISION_TIMEOUT_S + 30,
                                  stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             return 0, "timed out", time.monotonic() - started
@@ -506,7 +506,7 @@ class ClaudeCodeBackend:
                 cwd: Path) -> tuple[list[str], Path]:
         config = work / "mcp.json"
         config.write_text(json.dumps({"mcpServers": {"explorer": {"type": "http", "url": url,
-                                                                  "timeout": MCP_TOOL_TIMEOUT_S * 1000}}}))
+                                                                  "timeout": MCP_TOOL_TIMEOUT_S * 1000}}}), encoding="utf-8")
         return ["claude", "-p", "--model", model, "--effort", EFFORT, "--mcp-config", str(config),
                 "--strict-mcp-config", "--setting-sources", "", "--tools", "", "--allowedTools", f"{self.PREFIX}*",
                 "--no-session-persistence", "--output-format", "stream-json", "--verbose",
@@ -680,7 +680,7 @@ class CliExplorer:
                 command, cwd = self.backend.prepare(self.model, self.prompt, task, http.url, self.max_turns, work,
                                                     self.cwd)
                 agent = subprocess.Popen(exe(command), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                         stderr=subprocess.STDOUT, text=True, env=child_env(), cwd=cwd)
+                                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", env=child_env(), cwd=cwd)
                 threading.Thread(target=self._watch, args=(agent, gate), daemon=True).start()
                 result = None
                 tail: list[str] = []

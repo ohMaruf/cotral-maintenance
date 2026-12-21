@@ -187,7 +187,7 @@ class SettingsStore:
         if not self.path.is_file():
             return None
         try:
-            return AgentSettings.from_json(json.loads(self.path.read_text()))
+            return AgentSettings.from_json(json.loads(self.path.read_text(encoding="utf-8")))
         except (ValueError, ConfigError) as error:
             raise ConfigError(f"{self.path}: {error}") from None
 

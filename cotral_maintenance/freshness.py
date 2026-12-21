@@ -19,7 +19,7 @@ def _git(*args: str, timeout: float = 10) -> subprocess.CompletedProcess | None:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
     try:
-        return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True,
+        return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=timeout, env=env, check=False)
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return None

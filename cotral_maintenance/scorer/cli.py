@@ -156,6 +156,9 @@ class CliScorer:
         self.client = client
         self._describe = describe
 
+    def close(self) -> None:
+        self.client.close()
+
     def describe(self) -> dict:
         return {**self._describe, "backend": "cli", "prompt_sha256": prompt_sha256()}
 

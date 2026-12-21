@@ -116,7 +116,8 @@ def build(sources: list[Source], store_path: Path, stops_file: Path) -> dict:
         raise ValueError(f"OSM extracts not usable: {bad} (`cotral inputs fetch`; Git LFS pointers need `git lfs pull`)")
     extracts = [s.path for s in sources]
     region = network_region(stops_file)
-    store = OsmStore(store_path)
+    partial = store_path.with_name(store_path.name + ".partial")
+    store = OsmStore(partial)
     store.create()
     totals = {"roads": 0, "stops": 0}
     for path in extracts:
@@ -131,4 +132,5 @@ def build(sources: list[Source], store_path: Path, stops_file: Path) -> dict:
         "extracts": ",".join(p.name for p in extracts),
         "extracts_sha256": ",".join(s.sha256 for s in sources),
     })
+    partial.replace(store_path)
     return totals

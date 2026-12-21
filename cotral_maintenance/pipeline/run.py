@@ -20,6 +20,7 @@ from ..settings import AgentSettings, GoogleKey, Paths
 from .explore import ExploreContext, explore, explorer_description, harness
 from .export import write_results
 from .ingest import ingest, select_into_run
+from .repair import relink_photos
 from .score import make_scorer, score, scorable
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,7 @@ def open_run(req: RunRequest, paths: Paths) -> Opened:
     opened = Opened(req, paths, run, seq, all_stops)
     try:
         _check_inputs(run, stops_file, req.allow_new_gtfs)
+        relink_photos(run, paths.cache / "browser_images")
         run.set_meta(f"agents:{seq}", req.agents.to_json())
     except BaseException:
         opened.close("error", {})
@@ -127,6 +129,7 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
     run = opened.run
     counts: dict = {}
     status = "error"
+    scorer = None
     try:
         if req.stops is not None:
             counts["selected"] = opened.select(req.stops)
@@ -166,6 +169,8 @@ def run_pipeline(req: RunRequest, paths: Paths) -> dict:
         logger.warning("Interrupted. Re-run the same command to resume; finished stops are kept.")
         raise
     finally:
+        if scorer:
+            scorer.close()
         opened.close(status, counts)
 
 

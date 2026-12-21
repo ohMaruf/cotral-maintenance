@@ -135,14 +135,13 @@ Chrome, through the capture extension (`capture-extension/`). Every phase stores
 done, so a run can be stopped and resumed anywhere. The dashboard (`cotral_dashboard/` + `dashboard/`)
 queues and watches explorations and exports the results.
 
-### Releases
+### Builds
 
-End users never build the web app or the extension: `cotral start` downloads both from the GitHub release
-`v<version>` (`version` in `pyproject.toml`) and keeps them in `dashboard/dist` and `capture-extension/dist`
-(`.release` names the installed one). After a change to `dashboard/` or `capture-extension/`, raise the
-version, commit, then `uv run cotral release --publish` (needs `fnm` and `gh`): it builds both, pushes, and
-creates the release with `cotral-dashboard.zip` and `cotral-capture-extension.zip`. Without `--publish` it only
-builds the zips into `data/release/`.
+`cotral start` builds `dashboard/` and `capture-extension/` with Node from `dashboard/.node-version` (through
+`fnm exec`, no shell setup) when their sources changed: the sha256 of every file git lists for the project
+(tracked and untracked, not ignored) and the Node version, kept in `dist/.source-stamp`. `npm ci` runs only
+when `package-lock.json` is newer than the installed one. Edits show on the next start; after a rebuilt
+extension, reload it in `chrome://extensions`.
 
 ### AI agents
 
@@ -214,11 +213,11 @@ Other locations can be set in `.env` or the environment: `COTRAL_DATASET` (defau
 
 ### Street View capture
 
-Build the extension once and load it unpacked in Chrome (`chrome://extensions`, developer mode, "Load
-unpacked", `capture-extension/dist`):
+`cotral start` builds the extension; load it once unpacked in Chrome (`chrome://extensions`, developer mode,
+"Load unpacked", `capture-extension/dist`). To build it alone:
 
 ```bash
-cd capture-extension && eval "$(fnm env)" && fnm use --install-if-missing && npm ci && npm run build
+cd capture-extension && fnm exec --using=$(cat ../dashboard/.node-version) -- npm ci && fnm exec --using=$(cat ../dashboard/.node-version) -- npm run build
 ```
 
 While a run explores, keep the Chrome window the extension drives visible and the display on: it connects
@@ -243,12 +242,13 @@ Every command works on `runs/default` unless a run name is given first (`cotral 
 | `uv run cotral merge NEW A B` | a new run from runs A and B: per stop, a found row wins, then the later run |
 
 A run refuses to mix scores from different code or prompt versions; `cotral run` says what to do when that
-happens (see "Versions" in above).
+happens (see "Versions" above).
 
 ### Dashboard
 
-Needs [uv](https://docs.astral.sh/uv/) and [fnm](https://github.com/Schniz/fnm) (`brew install uv fnm`).
-`start.sh` installs the Python and Node dependencies.
+Needs [uv](https://docs.astral.sh/uv/) and [fnm](https://github.com/Schniz/fnm). `uv run cotral start` (any OS)
+sets everything up and serves the built app on :8765; `start.sh` (macOS/Linux) is for UI work, with the Angular
+dev server and live reload:
 
 ```bash
 ./start.sh                 # runs/default: http://localhost:4200 (BFF on :8765)

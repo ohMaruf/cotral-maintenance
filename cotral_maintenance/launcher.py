@@ -1,14 +1,12 @@
+import hashlib
 import logging
 import os
 import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
-import tomllib
 import webbrowser
-import zipfile
 from pathlib import Path
 
 import requests
@@ -19,10 +17,8 @@ from .settings import Paths
 logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parent.parent
-GITHUB_REPO = "ohMaruf/cotral-maintenance"
-RELEASES = f"https://github.com/{GITHUB_REPO}/releases/download"
 BUILDS = {"dashboard": REPO / "dashboard", "capture-extension": REPO / "capture-extension"}
-MARKER = ".release"
+MARKER = ".source-stamp"
 HEALTH_TIMEOUT_S = 120
 
 
@@ -32,18 +28,6 @@ class LaunchError(CotralMaintenanceError):
 
 def say(text: str) -> None:
     print(f"[cotral] {text}", flush=True)
-
-
-def version() -> str:
-    return tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-
-
-def tag() -> str:
-    return f"v{version()}"
-
-
-def asset_name(build: str) -> str:
-    return f"cotral-{build}.zip"
 
 
 def dist(build: str) -> Path:
@@ -111,43 +95,53 @@ def road_map_built(path: Path) -> bool:
         return False
 
 
-def installed(build: str) -> str | None:
+def node_version() -> str:
+    return (BUILDS["dashboard"] / ".node-version").read_text(encoding="utf-8").strip()
+
+
+def source_files(project: Path) -> list[Path]:
+    listed = _run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."], cwd=project)
+    return sorted(project / name for name in listed.stdout.split("\0") if name and (project / name).is_file())
+
+
+def source_stamp(project: Path) -> str:
+    digest = hashlib.sha256(node_version().encode())
+    for file in source_files(project):
+        digest.update(file.relative_to(project).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(file.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def built_stamp(build: str) -> str | None:
     marker = dist(build) / MARKER
     return marker.read_text(encoding="utf-8").strip() if marker.is_file() else None
 
 
-def unpack(build: str, archive: Path, release: str) -> None:
-    target = dist(build)
-    staging = target.with_name(target.name + ".partial")
-    shutil.rmtree(staging, ignore_errors=True)
-    with zipfile.ZipFile(archive) as z:
-        z.extractall(staging)
-    (staging / MARKER).write_text(release + "\n", encoding="utf-8")
-    shutil.rmtree(target, ignore_errors=True)
-    staging.replace(target)
+def _npm(project: Path, *npm_args: str) -> None:
+    fnm = shutil.which("fnm")
+    if fnm is None:
+        raise LaunchError("fnm is not installed: follow the README's setup steps, then start again")
+    built = subprocess.run([fnm, "exec", f"--using={node_version()}", "--", "npm", *npm_args], cwd=project)
+    if built.returncode != 0:
+        raise LaunchError(f"npm {' '.join(npm_args)} failed in {project.name} (see the messages above)")
 
 
-def download_builds() -> bool:
-    release = tag()
-    fresh = False
-    for build in BUILDS:
-        if installed(build) == release:
+def build_apps() -> list[str]:
+    rebuilt = []
+    for build, project in BUILDS.items():
+        stamp = source_stamp(project)
+        if built_stamp(build) == stamp:
             continue
-        url = f"{RELEASES}/{release}/{asset_name(build)}"
-        say(f"Downloading the {build} ({release})")
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp) / asset_name(build)
-            try:
-                with requests.get(url, stream=True, timeout=60) as r:
-                    r.raise_for_status()
-                    with archive.open("wb") as f:
-                        for chunk in r.iter_content(1 << 20):
-                            f.write(chunk)
-            except requests.RequestException as error:
-                raise LaunchError(f"cannot download {url}: {error}") from error
-            unpack(build, archive, release)
-        fresh = True
-    return fresh
+        say(f"Building the {build} (a few minutes the first time)")
+        if shutil.which("fnm"):
+            _run(["fnm", "install", node_version()], cwd=project)
+        lock, installed_lock = project / "package-lock.json", project / "node_modules" / ".package-lock.json"
+        if not installed_lock.is_file() or lock.stat().st_mtime > installed_lock.stat().st_mtime:
+            _npm(project, "ci", "--no-audit", "--no-fund")
+        _npm(project, "run", "build")
+        (dist(build) / MARKER).write_text(stamp + "\n", encoding="utf-8")
+        rebuilt.append(build)
+    return rebuilt
 
 
 def port_free(port: int) -> bool:
@@ -170,10 +164,10 @@ def wait_healthy(process: subprocess.Popen, port: int) -> None:
 
 
 def extension_help() -> None:
-    say("One-time step in Chrome: open chrome://extensions, switch on 'Developer mode' (top right),")
-    say("click 'Load unpacked' and choose this folder:")
+    say("The Chrome extension was built. In Chrome, open chrome://extensions:")
+    say("  first time: switch on 'Developer mode' (top right), click 'Load unpacked' and choose this folder:")
     say(f"    {dist('capture-extension')}")
-    say("After an update, click the reload arrow on the extension's card in chrome://extensions.")
+    say("  already installed: click the reload arrow on the 'Cotral Street View Capture' card.")
 
 
 def start(run: str, port: int, no_router: bool, update: bool, open_browser: bool) -> int:
@@ -184,7 +178,7 @@ def start(run: str, port: int, no_router: bool, update: bool, open_browser: bool
     say("Installing the Python packages")
     install_python_packages()
     prepare_data(paths)
-    if download_builds():
+    if "capture-extension" in build_apps():
         extension_help()
     if not port_free(port):
         raise LaunchError(f"port {port} is in use: is the dashboard already open in another window? "
@@ -209,40 +203,3 @@ def start(run: str, port: int, no_router: bool, update: bool, open_browser: bool
                 process.wait(10)
             except subprocess.TimeoutExpired:
                 process.kill()
-
-
-def _node(project: Path, *npm_args: str) -> None:
-    node = (BUILDS["dashboard"] / ".node-version").read_text(encoding="utf-8").strip()
-    _run(["fnm", "install", node], cwd=project)
-    built = subprocess.run([shutil.which("fnm") or "fnm", "exec", f"--using={node}", "--", "npm", *npm_args],
-                           cwd=project)
-    if built.returncode != 0:
-        raise LaunchError(f"npm {' '.join(npm_args)} failed in {project.name}")
-
-
-def release(publish: bool) -> int:
-    release_tag = tag()
-    out = REPO / "data" / "release" / release_tag
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
-    for build, project in BUILDS.items():
-        say(f"Building the {build}")
-        _node(project, "ci", "--no-audit", "--no-fund")
-        _node(project, "run", "build")
-        archive = out / asset_name(build)
-        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
-            for file in sorted(dist(build).rglob("*")):
-                if file.is_file() and file.name != MARKER:
-                    z.write(file, file.relative_to(dist(build)).as_posix())
-        (dist(build) / MARKER).write_text(release_tag + "\n", encoding="utf-8")
-        say(f"{archive}")
-    if publish:
-        if _run(["git", "status", "--porcelain", "--untracked-files=no"]).stdout.strip():
-            raise LaunchError("commit your changes before publishing a release")
-        _run(["git", "push", "--quiet"])
-        _run(["gh", "release", "create", release_tag, "--repo", GITHUB_REPO, "--target",
-              _run(["git", "rev-parse", "HEAD"]).stdout.strip(), "--title", release_tag,
-              "--notes", f"Dashboard and capture extension builds for {release_tag}",
-              *(str(out / asset_name(b)) for b in BUILDS)])
-        say(f"Published {release_tag}")
-    return 0

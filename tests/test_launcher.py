@@ -1,37 +1,62 @@
-import zipfile
+import os
+import subprocess
+
+import pytest
 
 from cotral_maintenance import launcher
 
 
-def test_tag_follows_the_project_version():
-    assert launcher.tag() == f"v{launcher.version()}"
-    assert launcher.version().count(".") == 2
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    app = root / "app"
+    (app / "src").mkdir(parents=True)
+    (app / "src" / "main.ts").write_text("one")
+    (app / ".gitignore").write_text("dist/\nnode_modules/\n")
+    (app / "dist").mkdir()
+    (app / "dist" / "main.js").write_text("built")
+    (app / "node_modules").mkdir()
+    (app / "node_modules" / "dep.js").write_text("dep")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    monkeypatch.setitem(launcher.BUILDS, "dashboard", app)
+    (app / ".node-version").write_text("24.22.2\n")
+    return app
 
 
-def test_unpack_replaces_the_build_and_marks_its_release(tmp_path, monkeypatch):
-    monkeypatch.setitem(launcher.BUILDS, "dashboard", tmp_path)
-    old = tmp_path / "dist"
-    old.mkdir()
-    (old / "stale.js").write_text("old")
-    archive = tmp_path / "build.zip"
-    with zipfile.ZipFile(archive, "w") as z:
-        z.writestr("index.html", "<html></html>")
-        z.writestr("assets/app.js", "app")
-
-    launcher.unpack("dashboard", archive, "v9.9.9")
-
-    assert not (old / "stale.js").exists()
-    assert (old / "index.html").read_text() == "<html></html>"
-    assert (old / "assets" / "app.js").is_file()
-    assert launcher.installed("dashboard") == "v9.9.9"
-    assert not (tmp_path / "dist.partial").exists()
+def test_the_stamp_covers_sources_not_builds_or_dependencies(project):
+    names = {f.relative_to(project).as_posix() for f in launcher.source_files(project)}
+    assert names == {".gitignore", ".node-version", "src/main.ts"}
+    first = launcher.source_stamp(project)
+    (project / "dist" / "main.js").write_text("rebuilt")
+    (project / "node_modules" / "dep.js").write_text("updated")
+    assert launcher.source_stamp(project) == first
+    (project / "src" / "main.ts").write_text("two")
+    assert launcher.source_stamp(project) != first
+    (project / "src" / "new.ts").write_text("new")
+    assert len(launcher.source_files(project)) == 4
 
 
-def test_download_skips_builds_already_at_this_release(tmp_path, monkeypatch):
-    for build in launcher.BUILDS:
-        monkeypatch.setitem(launcher.BUILDS, build, tmp_path / build)
-        (tmp_path / build / "dist").mkdir(parents=True)
-        (tmp_path / build / "dist" / launcher.MARKER).write_text(launcher.tag())
-    monkeypatch.setattr(launcher.requests, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("fetched")))
+def test_the_stamp_changes_with_the_node_version(project):
+    first = launcher.source_stamp(project)
+    (project / ".node-version").write_text("26.1.0\n")
+    assert launcher.source_stamp(project) != first
 
-    assert launcher.download_builds() is False
+
+def test_builds_whose_sources_did_not_change_are_skipped(project, monkeypatch):
+    monkeypatch.setattr(launcher, "BUILDS", {"dashboard": project})
+    (project / "dist" / launcher.MARKER).write_text(launcher.source_stamp(project) + "\n")
+    monkeypatch.setattr(launcher, "_npm", lambda *a: pytest.fail("rebuilt"))
+    assert launcher.build_apps() == []
+
+
+def test_a_changed_source_is_rebuilt_and_stamped(project, monkeypatch):
+    monkeypatch.setattr(launcher, "BUILDS", {"dashboard": project})
+    monkeypatch.setattr(launcher.shutil, "which", lambda name: None)
+    (project / "node_modules" / ".package-lock.json").write_text("{}")
+    (project / "package-lock.json").write_text("{}")
+    os.utime(project / "package-lock.json", (0, 0))
+    calls = []
+    monkeypatch.setattr(launcher, "_npm", lambda path, *args: calls.append(args))
+    assert launcher.build_apps() == ["dashboard"]
+    assert calls == [("run", "build")]
+    assert launcher.built_stamp("dashboard") == launcher.source_stamp(project)

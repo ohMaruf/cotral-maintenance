@@ -30,7 +30,7 @@ AI agents: read [Notes for AI agents](#notes-for-ai-agents) too.
 Press the **Windows key**, type `PowerShell`, and click **Windows PowerShell**. A window with a blinking cursor opens.
 This is where you type (or paste) the commands of this guide: paste with a **right-click**, then press **Enter**.
 
-### 2. Install Git, Google Chrome and uv
+### 2. Install Git, Google Chrome, uv and fnm
 
 Paste this and press Enter. The first line updates the programs already on the computer. Answer `Y` if it asks to accept terms. It takes a few minutes.
 
@@ -39,6 +39,7 @@ winget upgrade --all --accept-source-agreements --accept-package-agreements
 winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
 winget install --id Google.Chrome -e --accept-source-agreements --accept-package-agreements
 winget install --id astral-sh.uv -e --accept-source-agreements --accept-package-agreements
+winget install --id Schniz.fnm -e --accept-source-agreements --accept-package-agreements
 ```
 
 If Windows asks "Do you want to allow this app to make changes?", click **Yes**.
@@ -52,6 +53,7 @@ If Windows asks "Do you want to allow this app to make changes?", click **Yes**.
 git --version
 git lfs version
 uv --version
+fnm --version
 ```
 
 Each line prints a version number (for example `git version 2.47.1`). If one says "not recognized", close
@@ -99,10 +101,10 @@ Close Terminal (**Cmd + Q**) and open it again.
 **Check:** `brew --version` prints a version number. If it says "command not found", run the **Next steps**
 lines shown at the end of the install (or run the install again to see them).
 
-### 3. Install Git, Git LFS, uv and Google Chrome
+### 3. Install Git, Git LFS, uv, fnm and Google Chrome
 
 ```bash
-brew install git git-lfs uv
+brew install git git-lfs uv fnm
 brew install --cask google-chrome
 ```
 
@@ -114,6 +116,7 @@ If it says Google Chrome "is already installed" or "It seems there is already an
 git --version
 git lfs version
 uv --version
+fnm --version
 ```
 
 Each line prints a version number.
@@ -235,8 +238,8 @@ cd ~/cotral-maintenance
 uv run cotral start
 ```
 
-The **first start takes 5 to 15 minutes**: it installs what it needs, prepares the bus stop data and builds the
-road map. Lines starting with `[cotral]` tell you what it is doing. It is ready when it prints
+The **first start takes 10 to 20 minutes**: it installs what it needs (Python, Node.js and their packages),
+prepares the bus stop data, builds the road map, the dashboard and the Chrome extension. Lines starting with `[cotral]` tell you what it is doing. It is ready when it prints
 
 ```
 [cotral] Dashboard ready at http://127.0.0.1:8765
@@ -254,7 +257,7 @@ do the next step.
 ## Install the Chrome extension
 
 The program looks at Google Street View through a small Chrome extension. You install it once, after the first
-start (the first start downloads it). Leave the program's window open and do this in Chrome.
+start (the first start builds it). Leave the program's window open and do this in Chrome.
 
 The extension is in the folder `cotral-maintenance` → `capture-extension` → `dist` in your home folder. The first
 start also prints its full path, for example `C:\Users\you\cotral-maintenance\capture-extension\dist` or
@@ -282,8 +285,9 @@ cd ~/cotral-maintenance
 uv run cotral start
 ```
 
-It downloads the latest version by itself before starting. If it prints that the extension was downloaded again,
-go to `chrome://extensions` and click the **reload arrow** on the extension's card.
+It downloads the latest version by itself before starting. When the code of the dashboard or of the extension
+changed (an update, or your own edits), it builds them again first. If it prints that the Chrome extension was
+built, go to `chrome://extensions` and click the **reload arrow** on the **Cotral Street View Capture** card.
 
 ---
 
@@ -293,6 +297,8 @@ go to `chrome://extensions` and click the **reload arrow** on the extension's ca
 |---|---|
 | `winget` is not recognized (Windows) | Install **App Installer** from the Microsoft Store, then open a new PowerShell. |
 | `... is not recognized` (Windows) or `command not found` (Mac) | Close the window, open a new one, retry. Still failing: repeat the install step of that program. |
+| `fnm is not installed` | Windows: `winget install --id Schniz.fnm -e`. Mac: `brew install fnm`. Open a new window and start again. |
+| `npm ... failed` | Check the internet connection and start again. Still failing: delete the folders `dashboard\node_modules` and `capture-extension\node_modules` and start again. |
 | `Git LFS is missing` | Windows: run step 2 again. Mac: `brew install git-lfs`. Then `git lfs install` and start again. |
 | `port 8765 is in use` | The program is already running in another window: use that one, or close it with **Ctrl + C**. |
 | `cannot download https://github.com/...` | Check the internet connection and start again. |

@@ -79,16 +79,12 @@ def build_parser() -> argparse.ArgumentParser:
     merge.add_argument("run_id", help="the new run")
     merge.add_argument("sources", nargs="+", help="the runs to merge, oldest first")
 
-    start = sub.add_parser("start", help="set up what is missing (data, road map, builds) and open the dashboard")
+    start = sub.add_parser("start", help="set up what is missing (data, road map, builds of changed sources) and open the dashboard")
     start.add_argument("--run", default=f"runs/{DEFAULT_RUN}", help=f"run directory (default runs/{DEFAULT_RUN})")
     start.add_argument("--port", type=int, default=8765, help="the dashboard's port (default 8765)")
     start.add_argument("--no-router", action="store_true", help="view only: no explorations")
     start.add_argument("--no-update", action="store_true", help="do not pull the latest code first")
     start.add_argument("--no-browser", action="store_true", help="do not open the browser")
-
-    release = sub.add_parser("release", help="build the dashboard and the capture extension into release zips")
-    release.add_argument("--publish", action="store_true",
-                         help="also push and create the GitHub release v<version> with the zips")
 
     return parser
 
@@ -224,13 +220,7 @@ def cmd_start(args, paths: Paths) -> int:
     return start(args.run, args.port, args.no_router, not args.no_update, not args.no_browser)
 
 
-def cmd_release(args, paths: Paths) -> int:
-    from .launcher import release
-
-    return release(args.publish)
-
-
-COMMANDS = {"start": cmd_start, "release": cmd_release, "inputs": cmd_inputs, "osm": cmd_osm, "run": cmd_run, "status": cmd_status, "export": cmd_export,
+COMMANDS = {"start": cmd_start, "inputs": cmd_inputs, "osm": cmd_osm, "run": cmd_run, "status": cmd_status, "export": cmd_export,
             "merge": cmd_merge}
 
 if __name__ == "__main__":

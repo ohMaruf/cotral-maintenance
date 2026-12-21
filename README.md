@@ -12,7 +12,14 @@ You need:
   - **ChatGPT** (Plus, Pro or Business plan), https://chatgpt.com
   - **Gemini** (Google AI Pro or Ultra plan), https://gemini.google.com
 
-Jump to your computer: [Windows](#windows) · [Mac](#mac). AI agents: read [Notes for AI agents](#notes-for-ai-agents) too.
+The steps, in order:
+
+1. Set up your computer: [Windows](#windows) or [Mac](#mac).
+2. [Choose your AI service](#choose-your-ai-service).
+3. [Start the program](#start-the-program).
+4. [Install the Chrome extension](#install-the-chrome-extension) (once).
+
+AI agents: read [Notes for AI agents](#notes-for-ai-agents) too.
 
 ---
 
@@ -239,23 +246,34 @@ and the dashboard opens in your browser. If it does not open, open http://127.0.
 
 **Keep this window open** while you use the program. To stop it, click the window and press **Ctrl + C**.
 
-### Install the Chrome extension (once)
+The dashboard can show results now, but it **cannot explore bus stops until the Chrome extension is installed**:
+do the next step.
 
-The program looks at Google Street View through a small Chrome extension. On the first start it prints the
-folder of the extension, for example `C:\Users\you\cotral-maintenance\capture-extension\dist` or
+---
+
+## Install the Chrome extension
+
+The program looks at Google Street View through a small Chrome extension. You install it once, after the first
+start (the first start downloads it). Leave the program's window open and do this in Chrome.
+
+The extension is in the folder `cotral-maintenance` → `capture-extension` → `dist` in your home folder. The first
+start also prints its full path, for example `C:\Users\you\cotral-maintenance\capture-extension\dist` or
 `/Users/you/cotral-maintenance/capture-extension/dist`.
 
 1. Open **Google Chrome** and go to `chrome://extensions` (type it in the address bar).
 2. Turn on **Developer mode** (switch at the top right).
 3. Click **Load unpacked**, open the folder printed above (`cotral-maintenance` → `capture-extension` → `dist`)
-   and click **Select** (Windows: **Select Folder**).
+   and click **Select** (Windows: **Select Folder**). On a Mac, if you cannot see your home folder, press
+   **Cmd + Shift + H** in that window.
 
 **Check:** a card named **Cotral Street View Capture** is shown in `chrome://extensions` and its switch is on.
 
 While the program explores bus stops, keep that Chrome window open and visible, and do not let the computer
 go to sleep.
 
-### Next times
+---
+
+## Next times
 
 Open PowerShell (Windows) or Terminal (Mac) and run:
 

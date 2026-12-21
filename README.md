@@ -25,9 +25,10 @@ This is where you type (or paste) the commands of this guide: paste with a **rig
 
 ### 2. Install Git, Google Chrome and uv
 
-Paste this and press Enter. Answer `Y` if it asks to accept terms. It takes a few minutes.
+Paste this and press Enter. The first line updates the programs already on the computer. Answer `Y` if it asks to accept terms. It takes a few minutes.
 
 ```powershell
+winget upgrade --all --accept-source-agreements --accept-package-agreements
 winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
 winget install --id Google.Chrome -e --accept-source-agreements --accept-package-agreements
 winget install --id astral-sh.uv -e --accept-source-agreements --accept-package-agreements
